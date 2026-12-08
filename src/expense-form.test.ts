@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { errorKey, formErrors, formFrom, newForm, preview, readForm, withSeveral, withSplit, type ExpenseForm } from './expense-form'
+import { errorKey, formErrors, formFrom, newForm, preview, readForm, withReceipt, withSeveral, withSplit, type ExpenseForm } from './expense-form'
 import type { Group } from './state/model'
 
 const group: Group = {
@@ -146,5 +146,103 @@ describe('formFrom', () => {
     const reopened = formFrom(fields, 'es')
     expect(reopened).toMatchObject({ amount: '1.234,50', rate: '1,000001', values: { a: '12,5', b: '87,5' } })
     expect(readForm(group, reopened, 'es').fields).toEqual(fields)
+  })
+})
+
+describe('receipt', () => {
+  /** Pizza for all three, wine for Ana and Bob, salad for Cy, with tax and tip: leftover cents at every step. */
+  const receipt = (patch: Partial<ExpenseForm> = {}, lang: 'en' | 'es' = 'en'): ExpenseForm => {
+    const base = withReceipt(form({ amount: '' }, lang), true)
+    const [first] = base.lines
+    return {
+      ...base,
+      lines: [
+        { ...first, name: 'Pizza', price: '10', sharers: ['a', 'b', 'c'] },
+        { key: 'wine', name: 'Wine', price: '5', sharers: ['a', 'b'] },
+        { key: 'salad', name: 'Salad', price: lang === 'es' ? '3,01' : '3.01', sharers: ['c'] },
+      ],
+      tax: '1',
+      tip: '2',
+      ...patch,
+    }
+  }
+
+  it('starts with one line shared by the even split’s sharers, and keeps the lines when switched off', () => {
+    const on = withReceipt(form({ sharers: ['a', 'b'] }), true)
+    expect(on.lines).toMatchObject([{ name: '', price: '', sharers: ['a', 'b'] }])
+    expect(withReceipt(on, false).lines).toBe(on.lines)
+  })
+
+  it('reads lines, tax and tip, with the amount computed, in Spanish', () => {
+    const { fields, errors } = readForm(group, receipt({}, 'es'), 'es')
+    expect(errors).toEqual({})
+    expect(fields).toMatchObject({ amount: 2101, payers: [{ person: 'b', amount: 2101 }] })
+    expect(fields?.split).toEqual({
+      kind: 'receipt',
+      receipt: {
+        lines: [
+          { name: 'Pizza', price: 1000, sharers: ['b', 'a', 'c'] },
+          { name: 'Wine', price: 500, sharers: ['b', 'a'] },
+          { name: 'Salad', price: 301, sharers: ['c'] },
+        ],
+        tax: 100,
+        tip: 200,
+      },
+    })
+  })
+
+  it('reads a blank or zero tax and tip as zero, and reports typing errors at the line or field', () => {
+    expect(readForm(group, receipt({ tax: '', tip: '0' }), 'en').fields?.split).toMatchObject({ receipt: { tax: 0, tip: 0 } })
+    const lines = receipt().lines.map((l, i) => (i === 1 ? { ...l, price: '0' } : l))
+    expect(readForm(group, receipt({ lines, tip: '-1' }), 'en').errors).toEqual({
+      'line-1-price': { kind: 'number', code: 'zero', number: 'amount' },
+      tip: { kind: 'number', code: 'negative', number: 'amount' },
+    })
+  })
+
+  it('previews the amount and each share: lines evenly, tax and tip in proportion, penny rule each time, in the home currency too', () => {
+    const p = preview(group, receipt({ currency: 'EUR', rate: '2' }), 'en')
+    expect(p.amount).toBe(2101)
+    expect(p.home).toBe(4202)
+    // Lines: Ana 3.34 + 2.50, Bob 3.33 + 2.50, Cy 3.33 + 3.01. Tax and tip leftovers go to Ana, then Bob.
+    expect(p.shares).toEqual({ b: { amount: 682, home: 1364 }, a: { amount: 680, home: 1360 }, c: { amount: 739, home: 1478 } })
+  })
+
+  it('previews the amount but no shares while a line has nobody; nothing while a price is unreadable', () => {
+    const nobody = receipt().lines.map((l, i) => (i === 2 ? { ...l, sharers: [] } : l))
+    expect(preview(group, receipt({ lines: nobody }), 'en')).toEqual({ amount: 2101 })
+    const unreadable = receipt().lines.map((l, i) => (i === 2 ? { ...l, price: 'x' } : l))
+    expect(preview(group, receipt({ lines: unreadable }), 'en')).toEqual({})
+  })
+
+  it('points the action layer refusals at the line, tax or tip', () => {
+    const blank = receipt().lines.map((l, i) => (i === 1 ? { ...l, name: ' ' } : l))
+    expect(Object.keys(formErrors(group, receipt({ lines: blank }), 'en'))).toEqual(['line-1-name'])
+    // Cy left before 03/02/2026, so is not read: the salad has nobody.
+    expect(Object.keys(formErrors(group, receipt({ date: '03/02/2026' }), 'en'))).toEqual(['line-2-sharers'])
+    const fields = readForm(group, receipt(), 'en').fields!
+    expect(errorKey({ error: 'invalid-price', at: 2 }, fields, group, false)).toBe('line-2-price')
+    expect(errorKey({ error: 'duplicate-person', at: 0 }, fields, group, false)).toBe('line-0-sharers')
+    expect(errorKey({ error: 'invalid-tax' }, fields, group, false)).toBe('tax')
+    expect(errorKey({ error: 'invalid-tip' }, fields, group, false)).toBe('tip')
+    expect(errorKey({ error: 'no-lines' }, fields, group, false)).toBe('lines')
+    expect(errorKey({ error: 'person-left', at: 2 }, fields, group, false)).toBe('line-0-sharers')
+  })
+
+  it('reopens a saved receipt with its lines, tax and tip, reading back the same', () => {
+    const fields = readForm(group, receipt({ tax: '' }, 'es'), 'es').fields!
+    const reopened = formFrom(fields, 'es')
+    expect(reopened).toMatchObject({ receipt: true, tax: '', tip: '2,00' })
+    expect(reopened.lines.map(({ name, price, sharers }) => ({ name, price, sharers }))).toEqual([
+      { name: 'Pizza', price: '10,00', sharers: ['b', 'a', 'c'] },
+      { name: 'Wine', price: '5,00', sharers: ['b', 'a'] },
+      { name: 'Salad', price: '3,01', sharers: ['c'] },
+    ])
+    expect(new Set(reopened.lines.map((l) => l.key)).size).toBe(3)
+    expect(readForm(group, reopened, 'es').fields).toEqual(fields)
+  })
+
+  it('starts several payers with the receipt total', () => {
+    expect(withSeveral(receipt(), true, '21.01').paid).toEqual({ b: '21.01' })
   })
 })

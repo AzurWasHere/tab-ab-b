@@ -1,7 +1,7 @@
 import { today, type IsoDate } from './domain/dates'
 import type { Member } from './domain/ledger'
-import { formatNumber, parseNumber, type Cents, type Currency, type NumberError, type NumberKind } from './domain/money'
-import { compareByName, convertAmount, convertShares, splitAmount, type Split } from './domain/shares'
+import { formatNumber, parseNumber, type Cents, type Currency, type NumberError, type NumberKind, type Result } from './domain/money'
+import { compareByName, convertAmount, convertShares, splitAmount, splitReceipt, type Rate, type Share, type Split } from './domain/shares'
 import { formatDate, parseDate } from './i18n'
 import { checkExpense, type Refusal } from './state/actions'
 import type { ExpenseFields, Group, Id, Language } from './state/model'
@@ -10,6 +10,15 @@ export type SplitKind = 'even' | 'exact' | 'percent' | 'parts'
 
 /** What each split kind's typed values mean (ADR 0002). */
 export const VALUE_KIND: Record<Exclude<SplitKind, 'even'>, NumberKind> = { exact: 'amount', percent: 'percent', parts: 'parts' }
+
+/** One receipt line as typed. `key` stays with the line while others are added or removed. */
+export interface LineForm {
+  key: string
+  name: string
+  price: string
+  /** Who shares the line evenly. */
+  sharers: Id[]
+}
 
 /**
  * The expense form as typed. Numbers and the date are text in the current language (ADR 0020);
@@ -32,6 +41,12 @@ export interface ExpenseForm {
   sharers: Id[]
   /** Each person's exact amount, percentage or parts; blank for anyone not sharing. */
   values: Record<Id, string>
+  /** True: the amount is a receipt's lines + tax + tip; `amount`, `split`, `sharers` and `values` are kept but not used. */
+  receipt: boolean
+  lines: LineForm[]
+  /** Blank means zero. */
+  tax: string
+  tip: string
 }
 
 /** An error to show, kept as codes so it follows the language (ADR 0019). */
@@ -43,12 +58,23 @@ export type FormError =
 /**
  * Errors by where they show: `description`, `date`, `amount`, `rate`, `payer` (the one-payer
  * choice), `paid-<person>` and `share-<person>` (a person's input), `payers` and `sharers` (the
- * whole group of inputs), or `form` (anything else).
+ * whole group of inputs), `line-<index>-name`, `line-<index>-price` and `line-<index>-sharers`
+ * (a receipt line), `lines`, `tax` and `tip`, or `form` (anything else).
  */
 export type FormErrors = Record<string, FormError>
 
 const refusal = (error: Refusal['error']): FormError => ({ kind: 'refusal', refusal: { error } })
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
+
+let lineCount = 0
+/** A blank receipt line shared by `sharers`. */
+export const newLine = (sharers: Id[]): LineForm => ({ key: `line-${++lineCount}`, name: '', price: '', sharers })
+
+/** Tax or tip as typed: blank or zero is 0, which `parseNumber` refuses for amounts. */
+export function parseExtra(text: string, lang: Language): Result<Cents, NumberError> {
+  const parsed = parseNumber(text, 'amount', lang)
+  return !parsed.ok && (parsed.error === 'empty' || parsed.error === 'zero') ? { ok: true, value: 0 } : parsed
+}
 
 /** The group's people, alphabetical, split into who can be in an expense on the typed date and who had left before it. */
 export function eligible(group: Group, form: Pick<ExpenseForm, 'date'>, lang: Language): { active: Member[]; gone: Member[] } {
@@ -75,6 +101,10 @@ export function newForm(group: Group, lang: Language, date: IsoDate = today()): 
     split: 'even',
     sharers: group.people.map((p) => p.id),
     values: {},
+    receipt: false,
+    lines: [],
+    tax: '',
+    tip: '',
   }
 }
 
@@ -82,6 +112,7 @@ export function newForm(group: Group, lang: Language, date: IsoDate = today()): 
 export function formFrom(fields: ExpenseFields, lang: Language): ExpenseForm {
   const { split } = fields
   const values = 'values' in split ? split.values : []
+  const extra = (cents: Cents) => (cents ? formatNumber(cents, 'amount', lang) : '')
   return {
     description: fields.description,
     date: formatDate(fields.date, lang),
@@ -92,7 +123,7 @@ export function formFrom(fields: ExpenseFields, lang: Language): ExpenseForm {
     several: fields.payers.length > 1,
     payer: fields.payers[0]?.person ?? '',
     paid: Object.fromEntries(fields.payers.map((p) => [p.person, formatNumber(p.amount, 'amount', lang)])),
-    // shortcut: a receipt opens as an even split of its line sharers; slice 7 adds the receipt mode.
+    // A receipt keeps an even split of its line sharers behind it, for switching to one amount.
     split: split.kind === 'receipt' ? 'even' : split.kind,
     sharers:
       split.kind === 'even'
@@ -104,6 +135,13 @@ export function formFrom(fields: ExpenseFields, lang: Language): ExpenseForm {
       split.kind === 'receipt' || split.kind === 'even'
         ? {}
         : Object.fromEntries(values.map((v) => [v.person, formatNumber(v.value, VALUE_KIND[split.kind], lang)])),
+    receipt: split.kind === 'receipt',
+    lines:
+      split.kind === 'receipt'
+        ? split.receipt.lines.map((l) => ({ ...newLine([...l.sharers]), name: l.name, price: formatNumber(l.price, 'amount', lang) }))
+        : [],
+    tax: split.kind === 'receipt' ? extra(split.receipt.tax) : '',
+    tip: split.kind === 'receipt' ? extra(split.receipt.tip) : '',
   }
 }
 
@@ -113,9 +151,17 @@ export function withSplit(form: ExpenseForm, split: SplitKind): ExpenseForm {
   return { ...form, split, values }
 }
 
-/** Switches between one payer and several; going to several starts with the one payer paying the whole amount. */
-export function withSeveral(form: ExpenseForm, several: boolean): ExpenseForm {
-  return { ...form, several, paid: several && form.payer ? { [form.payer]: form.amount } : form.paid }
+/**
+ * Switches between one payer and several; going to several starts with the one payer paying the
+ * whole amount, given as typed text (by default the typed amount; a receipt passes its total).
+ */
+export function withSeveral(form: ExpenseForm, several: boolean, amount = form.amount): ExpenseForm {
+  return { ...form, several, paid: several && form.payer ? { [form.payer]: amount } : form.paid }
+}
+
+/** Switches between one amount and a receipt. A receipt with no lines starts with one, shared by the even split's sharers. */
+export function withReceipt(form: ExpenseForm, receipt: boolean): ExpenseForm {
+  return { ...form, receipt, lines: receipt && form.lines.length === 0 ? [newLine(form.sharers)] : form.lines }
 }
 
 /**
@@ -130,14 +176,42 @@ export function readForm(group: Group, form: ExpenseForm, lang: Language): { fie
     errors[key] = { kind: 'number', code: parsed.error, number: kind }
     return 0
   }
+  const extra = (key: 'tax' | 'tip'): Cents => {
+    const parsed = parseExtra(form[key], lang)
+    if (parsed.ok) return parsed.value
+    errors[key] = { kind: 'number', code: parsed.error, number: 'amount' }
+    return 0
+  }
   if (!form.description.trim()) errors.description = refusal('missing-description')
   const date = parseDate(form.date, lang)
   if (!date.ok) errors.date = { kind: 'date', code: date.error }
-  const amount = number('amount', form.amount, 'amount')
-  const foreign = form.currency !== group.currency
-  const rate = foreign ? number('rate', form.rate, 'rate') : undefined
   const { active } = eligible(group, form, lang)
   const typed = (record: Record<Id, string>) => active.filter((p) => record[p.id]?.trim())
+
+  let amount: Cents
+  let split: ExpenseFields['split']
+  if (form.receipt) {
+    const lines = form.lines.map((l, i) => ({
+      name: l.name,
+      price: number(`line-${i}-price`, l.price, 'amount'),
+      sharers: active.filter((p) => l.sharers.includes(p.id)).map((p) => p.id),
+    }))
+    const receipt = { lines, tax: extra('tax'), tip: extra('tip') }
+    amount = sum(lines.map((l) => l.price)) + receipt.tax + receipt.tip
+    split = { kind: 'receipt', receipt }
+  } else {
+    amount = number('amount', form.amount, 'amount')
+    const kind = form.split
+    split =
+      kind === 'even'
+        ? { kind, people: active.filter((p) => form.sharers.includes(p.id)).map((p) => p.id) }
+        : {
+            kind,
+            values: typed(form.values).map((p) => ({ person: p.id, value: number(`share-${p.id}`, form.values[p.id], VALUE_KIND[kind]) })),
+          }
+  }
+  const foreign = form.currency !== group.currency
+  const rate = foreign ? number('rate', form.rate, 'rate') : undefined
 
   let payers: ExpenseFields['payers']
   if (form.several) {
@@ -148,14 +222,6 @@ export function readForm(group: Group, form: ExpenseForm, lang: Language): { fie
     }
     payers = [{ person: form.payer, amount }]
   }
-  const kind = form.split
-  const split: ExpenseFields['split'] =
-    kind === 'even'
-      ? { kind, people: active.filter((p) => form.sharers.includes(p.id)).map((p) => p.id) }
-      : {
-          kind,
-          values: typed(form.values).map((p) => ({ person: p.id, value: number(`share-${p.id}`, form.values[p.id], VALUE_KIND[kind]) })),
-        }
 
   if (Object.keys(errors).length > 0 || !date.ok) return { errors }
   const fields: ExpenseFields = {
@@ -171,11 +237,13 @@ export function readForm(group: Group, form: ExpenseForm, lang: Language): { fie
   return { fields, errors }
 }
 
-/** Where the action layer's refusal of `fields` shows in the form; `at` points at the person (ADR 0007, 0015). */
+/** Where the action layer's refusal of `fields` shows in the form; `at` points at the person or receipt line (ADR 0007, 0015). */
 export function errorKey(r: Pick<Refusal, 'error' | 'at'>, fields: ExpenseFields, group: Group, several: boolean): string {
   const { split } = fields
   const values = 'values' in split ? split.values : []
+  const lines = split.kind === 'receipt' ? split.receipt.lines : []
   const sharers = split.kind === 'even' ? split.people : values.map((v) => v.person)
+  const line = r.at !== undefined && lines[r.at] ? `line-${r.at}` : undefined
   switch (r.error) {
     case 'missing-description':
       return 'description'
@@ -190,12 +258,25 @@ export function errorKey(r: Pick<Refusal, 'error' | 'at'>, fields: ExpenseFields
       return fields.rate === undefined ? 'amount' : 'rate'
     case 'invalid-value':
       return r.at !== undefined && values[r.at] ? `share-${values[r.at].person}` : 'sharers'
+    case 'missing-name':
+      return line ? `${line}-name` : 'lines'
+    case 'invalid-price':
+      return line ? `${line}-price` : 'lines'
+    case 'no-lines':
+      return 'lines'
+    case 'invalid-tax':
+      return 'tax'
+    case 'invalid-tip':
+      return 'tip'
     case 'no-people':
     case 'duplicate-person':
+      return line ? `${line}-sharers` : 'sharers'
     case 'sum-mismatch':
       return 'sharers'
     case 'person-left': {
       const id = r.at === undefined ? undefined : group.people[r.at]?.id
+      const inLine = id === undefined ? -1 : lines.findIndex((l) => l.sharers.includes(id))
+      if (inLine >= 0) return `line-${inLine}-sharers`
       if (id && sharers.includes(id)) return `share-${id}`
       if (id && several) return `paid-${id}`
       return several ? 'payers' : 'payer'
@@ -218,6 +299,8 @@ export function formErrors(group: Group, form: ExpenseForm, lang: Language): For
 }
 
 export interface Preview {
+  /** A receipt's amount (lines + tax + tip), once every price, the tax and the tip can be read. */
+  amount?: Cents
   /** Each sharer's share in the expense currency, and in the home currency when foreign; absent until it can be worked out. */
   shares?: Record<Id, { amount: Cents; home?: Cents }>
   /** The amount in the home currency, when foreign and the rate is valid. */
@@ -226,6 +309,27 @@ export interface Preview {
   left?: number
   /** Left to assign between several payers, in cents; negative when over. */
   paidLeft?: Cents
+}
+
+/** A receipt's amount once prices, tax and tip can be read, and its shares once the slice 1 engine accepts it. */
+function previewReceipt(form: ExpenseForm, lang: Language, active: Member[]): { amount?: Cents; shares?: Share[] } {
+  const prices = form.lines.map((l) => parseNumber(l.price, 'amount', lang))
+  const tax = parseExtra(form.tax, lang)
+  const tip = parseExtra(form.tip, lang)
+  if (!tax.ok || !tip.ok || prices.some((p) => !p.ok)) return {}
+  const lines = form.lines.map((l, i) => {
+    const price = prices[i]
+    // A blank name does not change the shares, so it must not hide them.
+    return { name: '-', price: price.ok ? price.value : 0, sharers: active.filter((p) => l.sharers.includes(p.id)) }
+  })
+  const split = splitReceipt({ lines, tax: tax.value, tip: tip.value })
+  return { amount: sum(lines.map((l) => l.price)) + tax.value + tip.value, shares: split.ok ? split.value.shares : undefined }
+}
+
+/** Each share, and in the home currency when there is a rate. */
+const sharesOf = (shares: Share[], rate: Rate | undefined): Preview['shares'] => {
+  const home = rate === undefined ? undefined : convertShares(shares, rate)
+  return Object.fromEntries(shares.map((s, i) => [s.person.id, { amount: s.amount, home: home?.ok ? home.value[i].amount : undefined }]))
 }
 
 /** What the form adds up to so far, with the slice 1 engine, so sums can be fixed before saving. */
@@ -239,9 +343,11 @@ export function preview(group: Group, form: ExpenseForm, lang: Language): Previe
     active.filter((p) => record[p.id]?.trim()).map((person) => ({ person, value: read(record[person.id], kind) }))
   const total = (list: { value?: number }[]) => sum(list.map((v) => v.value ?? 0))
   const out: Preview = {}
-  const values = form.split === 'even' ? [] : typed(form.values, VALUE_KIND[form.split])
-  if (form.split === 'percent') out.left = 100_00 - total(values)
-  const amount = read(form.amount, 'amount')
+  const receipt = form.receipt ? previewReceipt(form, lang, active) : undefined
+  if (receipt) out.amount = receipt.amount
+  const values = receipt || form.split === 'even' ? [] : typed(form.values, VALUE_KIND[form.split])
+  if (!receipt && form.split === 'percent') out.left = 100_00 - total(values)
+  const amount = receipt ? receipt.amount : read(form.amount, 'amount')
   if (amount === undefined) return out
   const rate = form.currency === group.currency ? undefined : read(form.rate, 'rate')
   if (rate !== undefined) {
@@ -249,6 +355,10 @@ export function preview(group: Group, form: ExpenseForm, lang: Language): Previe
     if (home.ok) out.home = home.value
   }
   if (form.several) out.paidLeft = amount - total(typed(form.paid, 'amount'))
+  if (receipt) {
+    if (receipt.shares) out.shares = sharesOf(receipt.shares, rate)
+    return out
+  }
   if (form.split === 'exact') out.left = amount - total(values)
   if (values.some((v) => v.value === undefined)) return out
   const split: Split =
@@ -256,10 +366,6 @@ export function preview(group: Group, form: ExpenseForm, lang: Language): Previe
       ? { kind: 'even', people: active.filter((p) => form.sharers.includes(p.id)) }
       : { kind: form.split, values: values.map((v) => ({ person: v.person, value: v.value ?? 0 })) }
   const shares = splitAmount(amount, split)
-  if (!shares.ok) return out
-  const home = rate === undefined ? undefined : convertShares(shares.value, rate)
-  out.shares = Object.fromEntries(
-    shares.value.map((s, i) => [s.person.id, { amount: s.amount, home: home?.ok ? home.value[i].amount : undefined }]),
-  )
+  if (shares.ok) out.shares = sharesOf(shares.value, rate)
   return out
 }

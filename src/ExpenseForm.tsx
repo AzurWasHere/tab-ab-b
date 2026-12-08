@@ -2,20 +2,23 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { DateInput } from './components/DateInput'
 import { Field } from './components/Field'
 import { NumberInput } from './components/NumberInput'
-import { CURRENCIES, formatAmount, type Cents, type Currency } from './domain/money'
+import { CURRENCIES, formatAmount, formatNumber, type Cents, type Currency } from './domain/money'
 import {
   eligible,
   errorKey,
   formErrors,
   formFrom,
   newForm,
+  newLine,
   preview,
   readForm,
+  withReceipt,
   withSeveral,
   withSplit,
   VALUE_KIND,
   type ExpenseForm as Form,
   type FormError,
+  type LineForm,
   type SplitKind,
 } from './expense-form'
 import { categoryName, errorText, formatDate, formatPercent, useT, type Messages } from './i18n'
@@ -38,7 +41,7 @@ const message = (t: Messages, e: FormError | undefined): string | undefined =>
   !e ? undefined : e.kind === 'number' ? t.numberError(e.code, e.number) : e.kind === 'date' ? t.dateError[e.code] : errorText(t, e.refusal)
 
 /**
- * The whole expense: description, date, category, amount and currency (with the rate when foreign),
+ * The whole expense: description, date, category, one amount or a receipt's lines, tax and tip, currency (with the rate when foreign),
  * payers and how it is shared, with a live preview of each share and what is left to assign.
  * Errors show once saving was tried, next to their field, and follow the form as it is fixed.
  */
@@ -51,16 +54,35 @@ export function ExpenseForm({ group, initial, submitLabel, onSubmit, onCancel }:
   const [attempt, setAttempt] = useState(0)
   const ref = useRef<HTMLFormElement>(null)
   const radioName = useId()
+  const amountName = useId()
+  // The receipt line whose name gets focus after a line is added or removed; a new object each time.
+  const [focusLine, setFocusLine] = useState<{ key: string }>()
 
   useEffect(() => {
     if (attempt) ref.current?.querySelector<HTMLElement>('[aria-invalid="true"], [data-error]')?.focus()
   }, [attempt])
+
+  useEffect(() => {
+    if (focusLine) ref.current?.querySelector<HTMLElement>(`[data-line="${focusLine.key}"]`)?.focus()
+  }, [focusLine])
 
   const update = (next: Form) => {
     setForm(next)
     setRefused(undefined)
   }
   const set = (patch: Partial<Form>) => update({ ...form, ...patch })
+  const setLine = (i: number, patch: Partial<LineForm>) => set({ lines: form.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) })
+  const addLine = () => {
+    const line = newLine(active.map((p) => p.id))
+    set({ lines: [...form.lines, line] })
+    setFocusLine({ key: line.key })
+  }
+  /** Focus moves to the next line's name, or the previous one's when the last line goes. */
+  const removeLine = (i: number) => {
+    const next = form.lines[i + 1] ?? form.lines[i - 1]
+    set({ lines: form.lines.filter((_, j) => j !== i) })
+    if (next) setFocusLine({ key: next.key })
+  }
 
   const { active, gone } = eligible(group, form, t.lang)
   const live = preview(group, form, t.lang)
@@ -123,8 +145,17 @@ export function ExpenseForm({ group, initial, submitLabel, onSubmit, onCancel }:
           </select>
         )}
       </Field>
+      <fieldset className="choices">
+        <legend>{t.amountFrom}</legend>
+        {[false, true].map((receipt) => (
+          <label key={String(receipt)} className="check">
+            <input type="radio" name={amountName} checked={form.receipt === receipt} onChange={() => update(withReceipt(form, receipt))} />
+            {receipt ? t.receipt : t.oneAmount}
+          </label>
+        ))}
+      </fieldset>
       <div className="form-row">
-        <NumberInput label={t.amount} value={form.amount} error={error('amount')} onChange={(amount) => set({ amount })} />
+        {!form.receipt && <NumberInput label={t.amount} value={form.amount} error={error('amount')} onChange={(amount) => set({ amount })} />}
         <Field label={t.currency}>
           {(control) => (
             <select {...control} value={form.currency} onChange={(e) => set({ currency: e.target.value as Currency })}>
@@ -146,6 +177,76 @@ export function ExpenseForm({ group, initial, submitLabel, onSubmit, onCancel }:
           />
           {live.home !== undefined && <p className="hint">{t.inHome(money(live.home, group.currency))}</p>}
         </div>
+      )}
+
+      {form.receipt && (
+        <>
+          <fieldset className="stack">
+            <legend>{t.receiptLines}</legend>
+            <ol className="lines">
+              {form.lines.map((line, i) => (
+                <li key={line.key}>
+                  <fieldset className="stack">
+                    <legend>{t.line(i + 1)}</legend>
+                    <div className="form-row">
+                      <Field label={t.item} error={error(`line-${i}-name`)}>
+                        {(control) => (
+                          <input
+                            {...control}
+                            type="text"
+                            autoComplete="off"
+                            data-line={line.key}
+                            value={line.name}
+                            onChange={(e) => setLine(i, { name: e.target.value })}
+                          />
+                        )}
+                      </Field>
+                      <NumberInput label={t.price} value={line.price} error={error(`line-${i}-price`)} onChange={(price) => setLine(i, { price })} />
+                    </div>
+                    <fieldset className="choices plain">
+                      <legend>{t.sharedBy}</legend>
+                      {active.map((p) => (
+                        <label key={p.id} className="check">
+                          <input
+                            type="checkbox"
+                            checked={line.sharers.includes(p.id)}
+                            onChange={(e) =>
+                              setLine(i, { sharers: e.target.checked ? [...line.sharers, p.id] : line.sharers.filter((id) => id !== p.id) })
+                            }
+                          />
+                          {p.name}
+                        </label>
+                      ))}
+                    </fieldset>
+                    {groupError(`line-${i}-sharers`)}
+                    {form.lines.length > 1 && (
+                      <div>
+                        <button type="button" onClick={() => removeLine(i)}>
+                          {t.removeLine(i + 1)}
+                        </button>
+                      </div>
+                    )}
+                  </fieldset>
+                </li>
+              ))}
+            </ol>
+            {groupError('lines')}
+            <div>
+              <button type="button" onClick={addLine}>
+                {t.addLine}
+              </button>
+            </div>
+          </fieldset>
+          <div className="stack">
+            <p className="hint">{t.extrasHint}</p>
+            <div className="form-row">
+              <NumberInput label={t.tax} allowZero value={form.tax} error={error('tax')} onChange={(tax) => set({ tax })} />
+              <NumberInput label={t.tip} allowZero value={form.tip} error={error('tip')} onChange={(tip) => set({ tip })} />
+            </div>
+          </div>
+          <p className="receipt-total">{t.receiptAmount(live.amount === undefined ? '–' : money(live.amount))}</p>
+          {groupError('amount')}
+        </>
       )}
 
       <fieldset className="stack">
@@ -179,58 +280,90 @@ export function ExpenseForm({ group, initial, submitLabel, onSubmit, onCancel }:
           </Field>
         )}
         <label className="check">
-          <input type="checkbox" checked={form.several} onChange={(e) => update(withSeveral(form, e.target.checked))} />
+          <input
+            type="checkbox"
+            checked={form.several}
+            onChange={(e) =>
+              update(
+                withSeveral(
+                  form,
+                  e.target.checked,
+                  !form.receipt ? form.amount : live.amount === undefined ? '' : formatNumber(live.amount, 'amount', t.lang),
+                ),
+              )
+            }
+          />
           {t.severalPayers}
         </label>
         {groupError('payers')}
       </fieldset>
 
-      <fieldset className="choices">
-        <legend>{t.howToShare}</legend>
-        {SPLITS.map((kind) => (
-          <label key={kind} className="check">
-            <input type="radio" name={radioName} checked={form.split === kind} onChange={() => update(withSplit(form, kind))} />
-            {t.splits[kind]}
-          </label>
-        ))}
-      </fieldset>
+      {form.receipt ? (
+        live.shares && (
+          <div className="stack">
+            <h3>{t.eachShare}</h3>
+            <ul className="people totals">
+              {active
+                .filter((p) => live.shares?.[p.id])
+                .map((p) => (
+                  <li key={p.id}>
+                    <span>{p.name}</span>
+                    {share(p.id)}
+                  </li>
+                ))}
+            </ul>
+          </div>
+        )
+      ) : (
+        <>
+          <fieldset className="choices">
+            <legend>{t.howToShare}</legend>
+            {SPLITS.map((kind) => (
+              <label key={kind} className="check">
+                <input type="radio" name={radioName} checked={form.split === kind} onChange={() => update(withSplit(form, kind))} />
+                {t.splits[kind]}
+              </label>
+            ))}
+          </fieldset>
 
-      <fieldset className="stack">
-        <legend>{t.sharesLegend[form.split]}</legend>
-        {form.split !== 'even' && <p className="hint">{t.blankHint}</p>}
-        <ul className="people">
-          {active.map((p) => (
-            <li key={p.id}>
-              {form.split === 'even' ? (
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    checked={form.sharers.includes(p.id)}
-                    aria-invalid={errors[`share-${p.id}`] ? true : undefined}
-                    onChange={(e) =>
-                      set({ sharers: e.target.checked ? [...form.sharers, p.id] : form.sharers.filter((id) => id !== p.id) })
-                    }
-                  />
-                  {p.name}
-                </label>
-              ) : (
-                <NumberInput
-                  kind={VALUE_KIND[form.split]}
-                  label={p.name}
-                  value={form.values[p.id] ?? ''}
-                  error={error(`share-${p.id}`)}
-                  onChange={(text) => set({ values: { ...form.values, [p.id]: text } })}
-                />
-              )}
-              {share(p.id)}
-              {form.split === 'even' && groupError(`share-${p.id}`)}
-            </li>
-          ))}
-        </ul>
-        {form.split === 'exact' && left(live.left, (n) => money(n))}
-        {form.split === 'percent' && left(live.left, (n) => formatPercent(n, t.lang))}
-        {groupError('sharers')}
-      </fieldset>
+          <fieldset className="stack">
+            <legend>{t.sharesLegend[form.split]}</legend>
+            {form.split !== 'even' && <p className="hint">{t.blankHint}</p>}
+            <ul className="people">
+              {active.map((p) => (
+                <li key={p.id}>
+                  {form.split === 'even' ? (
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={form.sharers.includes(p.id)}
+                        aria-invalid={errors[`share-${p.id}`] ? true : undefined}
+                        onChange={(e) =>
+                          set({ sharers: e.target.checked ? [...form.sharers, p.id] : form.sharers.filter((id) => id !== p.id) })
+                        }
+                      />
+                      {p.name}
+                    </label>
+                  ) : (
+                    <NumberInput
+                      kind={VALUE_KIND[form.split]}
+                      label={p.name}
+                      value={form.values[p.id] ?? ''}
+                      error={error(`share-${p.id}`)}
+                      onChange={(text) => set({ values: { ...form.values, [p.id]: text } })}
+                    />
+                  )}
+                  {share(p.id)}
+                  {form.split === 'even' && groupError(`share-${p.id}`)}
+                </li>
+              ))}
+            </ul>
+            {form.split === 'exact' && left(live.left, (n) => money(n))}
+            {form.split === 'percent' && left(live.left, (n) => formatPercent(n, t.lang))}
+            {groupError('sharers')}
+          </fieldset>
+        </>
+      )}
 
       {groupError('form')}
       <div className="actions">

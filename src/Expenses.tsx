@@ -108,15 +108,18 @@ interface ExpenseRowProps {
   onDelete: () => void
 }
 
-/** One expense: description, date, category, amount (and in the home currency when foreign), payers and each share in the home currency. */
+/**
+ * One expense: description, date, category, amount (and in the home currency when foreign), payers,
+ * a receipt's lines on demand, and each share in the home currency.
+ */
 function ExpenseRow({ group, expense: e, onEdit, onDelete }: ExpenseRowProps) {
   const t = useT()
   const name = (id: Id) => group.people.find((p) => p.id === id)?.name ?? ''
   const category = group.categories.find((c) => c.id === e.category)
   const home = expenseInHome(toLedgerExpense(group, e), group.currency)
   const foreign = e.currency !== group.currency
-  const payers =
-    e.payers.length === 1 ? name(e.payers[0].person) : e.payers.map((p) => `${name(p.person)} ${formatAmount(p.amount, e.currency, t.lang)}`).join(', ')
+  const money = (cents: number) => formatAmount(cents, e.currency, t.lang)
+  const payers = e.payers.length === 1 ? name(e.payers[0].person) : e.payers.map((p) => `${name(p.person)} ${money(p.amount)}`).join(', ')
   const id = `expense-${e.id}`
   return (
     <li>
@@ -134,6 +137,18 @@ function ExpenseRow({ group, expense: e, onEdit, onDelete }: ExpenseRowProps) {
           {formatDate(e.date, t.lang)} · {category ? categoryName(t, category) : ''}
         </span>
         <span className="muted">{t.paidByList(payers)}</span>
+        {e.split.kind === 'receipt' && (
+          <details className="receipt-details muted">
+            <summary>{t.receiptSummary(e.split.receipt.lines.length)}</summary>
+            <ul>
+              {e.split.receipt.lines.map((l, i) => (
+                <li key={i}>{t.receiptLine(l.name, money(l.price), l.sharers.map(name).join(', '))}</li>
+              ))}
+              {e.split.receipt.tax > 0 && <li>{`${t.tax}: ${money(e.split.receipt.tax)}`}</li>}
+              {e.split.receipt.tip > 0 && <li>{`${t.tip}: ${money(e.split.receipt.tip)}`}</li>}
+            </ul>
+          </details>
+        )}
         {home.ok && (
           <span className="muted">
             {t.sharesList(

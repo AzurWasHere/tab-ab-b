@@ -12,17 +12,20 @@ interface NumberInputProps {
   onChange: (text: string, parsed: Result<number, NumberError>) => void
   /** A message from the caller (a refusal); wins over the input's own parse error. */
   error?: string
+  /** Zero is a valid value (a receipt's tax or tip), so it shows no error of its own. */
+  allowZero?: boolean
 }
 
 /**
  * Text input for a number typed in the current language (`1,234.56` or `1.234,56`), parsed with
  * `parseNumber`. Shows its own parse error once the field loses focus; an empty field is left to the caller.
  */
-export function NumberInput({ label, kind = 'amount', value, onChange, error }: NumberInputProps) {
+export function NumberInput({ label, kind = 'amount', value, onChange, error, allowZero }: NumberInputProps) {
   const t = useT()
   const [touched, setTouched] = useState(false)
   const parsed = parseNumber(value, kind, t.lang)
-  const own = touched && value.trim() && !parsed.ok ? t.numberError(parsed.error, kind) : undefined
+  const own =
+    touched && value.trim() && !parsed.ok && !(allowZero && parsed.error === 'zero') ? t.numberError(parsed.error, kind) : undefined
   return (
     <Field label={label} error={error ?? own}>
       {(control) => (
