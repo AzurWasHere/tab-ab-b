@@ -1,184 +1,483 @@
-.counter {
-  font-size: 16px;
-  padding: 5px 10px;
-  border-radius: 5px;
-  color: var(--accent);
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap);
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: var(--gap);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.tagline {
+  font-size: 0.9rem;
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-end;
+  min-width: 0;
+}
+.history-buttons {
+  display: flex;
+  gap: 0.5rem;
+  min-width: 0;
+  max-width: 100%;
+}
+.undo-redo {
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.settings {
+  display: flex;
+  gap: 0.75rem;
+}
+.settings .field {
+  width: 9rem;
+}
+
+.alerts:empty {
+  display: none;
+}
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  margin: var(--gap) var(--gap) 0;
+  padding: 0.75rem var(--gap);
+  border: 1px solid var(--warning-border);
+  border-left-width: 6px;
+  border-radius: var(--radius);
+  background: var(--warning-bg);
+  color: var(--warning-text);
+  font-weight: 600;
+}
+
+.sidebar {
+  display: grid;
+  gap: var(--gap);
+}
+/* The file picker's own button looks like the app's buttons. */
+input[type='file'] {
+  padding: 0.4rem 0.5rem;
+}
+input[type='file']::file-selector-button {
+  font: inherit;
+  color: var(--text-h);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.25rem 0.75rem;
+  margin-inline-end: 0.75rem;
+  cursor: pointer;
+}
+input[type='file']::file-selector-button:hover {
+  border-color: var(--accent-border);
   background: var(--accent-bg);
-  border: 2px solid transparent;
-  transition: border-color 0.3s;
-  margin-bottom: 24px;
+}
 
-  &:hover {
-    border-color: var(--accent-border);
+.layout {
+  display: grid;
+  gap: var(--gap);
+  padding: var(--gap);
+  max-width: 72rem;
+  margin: 0 auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 52rem) {
+  .layout {
+    grid-template-columns: 18rem minmax(0, 1fr);
+    grid-template-areas: 'side main' 'side history';
+    align-items: start;
   }
-  &:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
+  .sidebar {
+    grid-area: side;
+  }
+  .content {
+    grid-area: main;
+  }
+  .history {
+    grid-area: history;
   }
 }
 
-.hero {
-  position: relative;
-
-  .base,
-  .framework,
-  .vite {
-    inset-inline: 0;
-    margin: 0 auto;
-  }
-
-  .base {
-    width: 170px;
-    position: relative;
-    z-index: 0;
-  }
-
-  .framework,
-  .vite {
-    position: absolute;
-  }
-
-  .framework {
-    z-index: 1;
-    top: 34px;
-    height: 28px;
-    transform: perspective(2000px) rotateZ(300deg) rotateX(44deg) rotateY(39deg)
-      scale(1.4);
-  }
-
-  .vite {
-    z-index: 0;
-    top: 107px;
-    height: 26px;
-    width: auto;
-    transform: perspective(2000px) rotateZ(300deg) rotateX(40deg) rotateY(39deg)
-      scale(0.8);
-  }
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--gap);
+  display: grid;
+  gap: var(--gap);
+  box-shadow: var(--shadow);
+}
+.empty {
+  text-align: center;
+  padding-block: 2.5rem;
+}
+.group {
+  display: grid;
+  gap: var(--gap);
+}
+.group-head {
+  display: grid;
+  gap: 0.25rem;
 }
 
-#center {
+.stack {
+  display: grid;
+  gap: 0.75rem;
+}
+.inline-form {
   display: flex;
-  flex-direction: column;
-  gap: 25px;
-  place-content: center;
-  place-items: center;
-  flex-grow: 1;
-
-  @media (max-width: 1024px) {
-    padding: 32px 20px 24px;
-    gap: 18px;
-  }
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+.inline-form .field {
+  flex: 1 1 9rem;
+}
+/* Line the button up with the control, below the label. */
+.inline-form > button {
+  margin-top: 1.5rem;
 }
 
-#next-steps {
-  display: flex;
-  border-top: 1px solid var(--border);
-  text-align: left;
-
-  & > div {
-    flex: 1 1 0;
-    padding: 32px;
-    @media (max-width: 1024px) {
-      padding: 24px 20px;
-    }
-  }
-
-  .icon {
-    margin-bottom: 16px;
-    width: 22px;
-    height: 22px;
-  }
-
-  @media (max-width: 1024px) {
-    flex-direction: column;
-    text-align: center;
-  }
+.field {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.field label {
+  color: var(--text-h);
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+.hint {
+  font-size: 0.875rem;
+}
+.field-error {
+  color: var(--danger);
+  font-weight: 600;
+  font-size: 0.9rem;
 }
 
-#docs {
-  border-right: 1px solid var(--border);
-
-  @media (max-width: 1024px) {
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-  }
-}
-
-#next-steps ul {
+.group-list {
   list-style: none;
+  margin: 0;
   padding: 0;
-  display: flex;
-  gap: 8px;
-  margin: 32px 0 0;
-
-  .logo {
-    height: 18px;
-  }
-
-  a {
-    color: var(--text-h);
-    font-size: 16px;
-    border-radius: 6px;
-    background: var(--social-bg);
-    display: flex;
-    padding: 6px 12px;
-    align-items: center;
-    gap: 8px;
-    text-decoration: none;
-    transition: box-shadow 0.3s;
-
-    &:hover {
-      box-shadow: var(--shadow);
-    }
-    .button-icon {
-      height: 18px;
-      width: 18px;
-    }
-  }
-
-  @media (max-width: 1024px) {
-    margin-top: 20px;
-    flex-wrap: wrap;
-    justify-content: center;
-
-    li {
-      flex: 1 1 calc(50% - 8px);
-    }
-
-    a {
-      width: 100%;
-      justify-content: center;
-      box-sizing: border-box;
-    }
-  }
+  display: grid;
+  gap: 0.25rem;
 }
-
-#spacer {
-  height: 88px;
-  border-top: 1px solid var(--border);
-  @media (max-width: 1024px) {
-    height: 48px;
-  }
-}
-
-.ticks {
-  position: relative;
+.group-list button {
   width: 100%;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  text-align: start;
+  border-color: transparent;
+  background: transparent;
+}
+.group-list .group-name {
+  overflow-wrap: anywhere;
+}
+.group-list button[aria-current='true'] {
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+  font-weight: 600;
+}
 
-  &::before,
-  &::after {
-    content: '';
-    position: absolute;
-    top: -4.5px;
-    border: 5px solid transparent;
-  }
+.history summary {
+  cursor: pointer;
+  font-family: var(--heading);
+  font-weight: 600;
+  color: var(--text-h);
+  font-size: 1.1rem;
+  border-radius: var(--radius);
+}
+.history-list {
+  list-style: none;
+  margin: var(--gap) 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+  max-height: 24rem;
+  overflow-y: auto;
+}
+.history-list li {
+  display: grid;
+  gap: 0.1rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-h);
+}
+.history-list time {
+  font-size: 0.85rem;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
 
-  &::before {
-    left: 0;
-    border-left-color: var(--border);
-  }
-  &::after {
-    right: 0;
-    border-right-color: var(--border);
-  }
+dialog {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text-h);
+  padding: 1.25rem;
+  width: min(28rem, calc(100vw - 2rem));
+  box-sizing: border-box;
+  box-shadow: var(--shadow);
+}
+dialog[open] {
+  display: grid;
+  gap: var(--gap);
+}
+dialog::backdrop {
+  background: var(--backdrop);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+/* A list of named things, each with its buttons; the buttons wrap under the name on a phone. */
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+.rows li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+.rows li:first-child {
+  padding-top: 0;
+}
+.row-text {
+  display: grid;
+  gap: 0.1rem;
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.row-name {
+  color: var(--text-h);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.row-text .muted {
+  font-size: 0.9rem;
+}
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.row-error {
+  flex-basis: 100%;
+}
+
+/* A one-line row of fields (amount and currency); they stack on a phone. */
+.form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-start;
+}
+.form-row > .field {
+  flex: 1 1 8rem;
+}
+
+fieldset {
+  margin: 0;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.75rem var(--gap) var(--gap);
+}
+legend {
+  color: var(--text-h);
+  font-weight: 600;
+  font-size: 0.95rem;
+  padding-inline: 0.25rem;
+}
+/* Radio choices side by side, wrapping on a phone. */
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+}
+
+/* A checkbox or radio with its label; full control height so it is easy to tap. */
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--control-height);
+  color: var(--text-h);
+  cursor: pointer;
+}
+.check input {
+  width: 1.25rem;
+  height: 1.25rem;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  flex: none;
+  accent-color: var(--accent-strong);
+}
+
+/* Each person in the expense form, with their share's preview beside the control. */
+.people {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.people li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+}
+.people li > .check {
+  flex: 1 1 auto;
+}
+.people li > .field {
+  flex: 1 1 8rem;
+}
+.people .field-error {
+  flex-basis: 100%;
+}
+.share {
+  color: var(--text-h);
+  font-variant-numeric: tabular-nums;
+  min-height: var(--control-height);
+  display: inline-flex;
+  align-items: center;
+}
+
+/* An expense row: description with its amount on one line. */
+.row-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 0.75rem;
+}
+.row-amount {
+  color: var(--text-h);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Receipt lines in the expense form, each its own fieldset. */
+.lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+.lines .form-row > .field:first-child {
+  flex-grow: 2;
+}
+/* A group of choices inside a bordered fieldset: no second border. */
+fieldset.plain {
+  border: 0;
+  padding: 0;
+}
+.receipt-total,
+.listed {
+  color: var(--text-h);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A receipt's lines in the expense list, shown on demand. */
+.receipt-details summary {
+  cursor: pointer;
+  width: fit-content;
+  border-radius: var(--radius);
+}
+.receipt-details ul {
+  margin: 0.25rem 0 0;
+  padding-inline-start: 1.25rem;
+}
+.receipt-details li {
+  display: list-item;
+  padding: 0;
+  border: 0;
+}
+/* Shares with no control beside them: name and amount on one line. */
+.people.totals li {
+  align-items: center;
+}
+
+/* Summary tables side by side when there is room; each fits its column, so no sideways scroll on a phone. */
+.summary-tables {
+  display: grid;
+  gap: var(--gap) 1.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  align-items: start;
+}
+.summary {
+  width: 100%;
+  border-collapse: collapse;
+}
+.summary caption {
+  text-align: start;
+  font-weight: 600;
+  color: var(--text-h);
+  padding-bottom: 0.5rem;
+}
+.summary th,
+.summary td {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+  text-align: start;
+  vertical-align: top;
+  font-weight: normal;
+}
+.summary thead th {
+  font-size: 0.875rem;
+}
+/* The label column takes the free width, so a row's bar is a share of all of it. */
+.summary tbody th {
+  width: 100%;
+  color: var(--text-h);
+  overflow-wrap: anywhere;
+}
+/* The amount column. */
+.summary :is(th, td):last-child {
+  text-align: end;
+  white-space: nowrap;
+  padding-inline-start: 1rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-h);
+}
+.summary thead th:last-child {
+  color: var(--text);
+}
+.summary tfoot :is(th, td) {
+  font-weight: 600;
+  color: var(--text-h);
+  border-bottom: 0;
+}
+/* A row's amount relative to the largest; the number beside it always says the same. */
+.bar {
+  display: block;
+  height: 0.375rem;
+  margin-top: 0.25rem;
+  border-radius: 999px;
+  background: var(--accent);
 }
