@@ -88,6 +88,10 @@ If the change cannot be seen working, say so; never imply verification that did 
 - Small forms map action refusals to a field with a `FIELD` table; unmapped ones show as a focusable form-level alert; the form does not copy action rules (`docs/adr/0044-small-forms-map-refusals-by-field-table.md`).
 - After an action removes a row without a stable key, focus goes to the button now at that index (or the last), else a `tabIndex=-1` empty-state paragraph, via `{ index }` state and an effect (`docs/adr/0045-removed-row-focus-by-index.md`).
 - A row with no unique name has its buttons `aria-describedby` the whole row text, a departure from 0027 (`docs/adr/0046-row-buttons-describe-whole-row-when-unnamed.md`).
+- Search, filter and summary logic is the pure `src/expense-search.ts`; its totals skip and count refused expenses instead of failing (`docs/adr/0047-expense-search-logic-is-pure-and-lenient.md`).
+- A live result that changes while typing is announced via `useAnnounce` after an 800 ms pause (`ANNOUNCE_DELAY`), not `role=status` (`docs/adr/0048-live-results-announced-after-pause.md`).
+- Summaries are `<table class="summary">` with caption, `th scope=row`, `tfoot` total and an `aria-hidden` `.bar` (`docs/adr/0049-summaries-are-tables-with-bars.md`).
+- Months show only through `formatMonth(YYYY-MM, lang)`, Intl in UTC (`docs/adr/0050-months-shown-with-format-month.md`).
 
 ## Review checklist
 
