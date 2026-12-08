@@ -1,0 +1,497 @@
+import { CURRENCIES, fail, isAmount, ok, type Currency, type Result } from '../domain/money'
+import { addDays, isValidDate, repeatDates, type IsoDate } from '../domain/dates'
+import { normalizeName, sameName } from '../domain/names'
+import { checkPayers, type SplitError } from '../domain/shares'
+import {
+  checkExpensePeople,
+  checkLeaveDate,
+  checkRemovePerson,
+  expenseInHome,
+  type ExpenseError,
+} from '../domain/ledger'
+import { equal } from './changes'
+import {
+  BUILTIN_CATEGORIES,
+  BUILTIN_NAMES,
+  byId,
+  copyId,
+  ledgerExpenses,
+  ledgerPayments,
+  personIds,
+  toLedgerExpense,
+  type Data,
+  type ExpenseFields,
+  type Group,
+  type GroupExpense,
+  type Id,
+  type LogEntry,
+  type PaymentFields,
+  type Series,
+  type SplitData,
+} from './model'
+
+/** Which copies of a repeating expense an edit or delete applies to. */
+export type Scope = 'this' | 'this-and-later'
+
+export interface RepeatFields {
+  every: 'week' | 'month'
+  /** Last possible date, inclusive. Absent means forever. */
+  until?: IsoDate
+}
+
+/** Changes to saved data. `group` is the group id; `id` is the person, category, expense or payment changed. */
+export type DataAction =
+  | { type: 'create-group'; name: string; currency: Currency }
+  | { type: 'rename-group'; group: Id; name: string }
+  | { type: 'set-group-currency'; group: Id; currency: Currency }
+  | { type: 'delete-group'; group: Id }
+  | { type: 'add-person'; group: Id; name: string }
+  | { type: 'rename-person'; group: Id; id: Id; name: string }
+  | { type: 'set-left'; group: Id; id: Id; date: IsoDate }
+  | { type: 'clear-left'; group: Id; id: Id }
+  | { type: 'remove-person'; group: Id; id: Id }
+  | { type: 'add-category'; group: Id; name: string }
+  | { type: 'rename-category'; group: Id; id: Id; name: string }
+  | { type: 'delete-category'; group: Id; id: Id }
+  /** With `repeat`, creates a series starting on the expense date; its copies due up to today appear at once. */
+  | { type: 'add-expense'; group: Id; expense: ExpenseFields; repeat?: RepeatFields }
+  /** `scope` is required for a repeat copy. With `this-and-later`, `repeat` defaults to the old series' settings. */
+  | { type: 'edit-expense'; group: Id; id: Id; expense: ExpenseFields; scope?: Scope; repeat?: RepeatFields }
+  | { type: 'delete-expense'; group: Id; id: Id; scope?: Scope }
+  | { type: 'add-payment'; group: Id; payment: PaymentFields }
+  | { type: 'edit-payment'; group: Id; id: Id; payment: PaymentFields }
+  | { type: 'delete-payment'; group: Id; id: Id }
+
+export type ActionError =
+  | 'unknown-group'
+  | 'unknown-person'
+  | 'unknown-category'
+  | 'unknown-expense'
+  | 'unknown-payment'
+  | 'missing-name'
+  | 'duplicate-name'
+  | 'invalid-currency'
+  | 'currency-locked'
+  | 'invalid-date'
+  | 'in-later-expense'
+  | 'in-expenses'
+  | 'in-payments'
+  | 'in-series'
+  | 'category-locked'
+  | 'missing-description'
+  | 'person-left'
+  | 'missing-scope'
+  | 'invalid-repeat'
+  | 'invalid-until'
+  | 'same-person'
+  | ExpenseError
+  | `payers-${SplitError}`
+  | 'nothing-to-undo'
+  | 'nothing-to-redo'
+  | 'invalid-setting'
+  | 'save-failed'
+
+/** Where a person who cannot be removed still appears. */
+export interface Counts {
+  expenses: number
+  payments: number
+  series: number
+}
+
+/** A refused change (ADR 0001 shape). `at` follows ADR 0007; `counts` is set only by `remove-person`. */
+export interface Refusal {
+  ok: false
+  error: ActionError
+  at?: number
+  counts?: Counts
+}
+
+export type Outcome<T> = { ok: true; value: T } | Refusal
+
+export interface Context {
+  today: IsoDate
+  newId: () => Id
+}
+
+/** The data after the change (repeat copies brought up to date), the id of anything created, and the history entry. */
+export interface Applied {
+  data: Data
+  value?: Id
+  log: LogEntry
+}
+
+type Params = LogEntry['params']
+type GroupChange = { group: Group; value?: Id; params: Params }
+
+const isCurrency = (c: string): c is Currency => (CURRENCIES as readonly string[]).includes(c)
+const put = <T extends { id: Id }>(list: T[], item: T): T[] => [...list.filter((x) => x.id !== item.id), item].sort(byId)
+
+function checkName(name: string, others: { id: Id; name: string }[], self?: Id): Result<string, 'missing-name' | 'duplicate-name'> {
+  const clean = normalizeName(name)
+  if (!clean) return fail('missing-name')
+  return others.some((o) => o.id !== self && sameName(o.name, clean)) ? fail('duplicate-name') : ok(clean)
+}
+
+function copySplit(split: SplitData): SplitData {
+  if (split.kind === 'even') return { kind: 'even', people: [...split.people] }
+  if (split.kind === 'receipt') {
+    const { lines, tax, tip } = split.receipt
+    return {
+      kind: 'receipt',
+      receipt: { lines: lines.map((l) => ({ name: l.name.trim(), price: l.price, sharers: [...l.sharers] })), tax, tip },
+    }
+  }
+  return { kind: split.kind, values: split.values.map((v) => ({ person: v.person, value: v.value })) }
+}
+
+/**
+ * Validates an expense with the slice 1–2 engines and returns the clean fields to store: trimmed
+ * text, no rate in the home currency, no payer or exact share of 0. Errors about payers are
+ * prefixed `payers-`; `at` is the index in the list given (payers, split values, receipt lines),
+ * or in `group.people` for `person-left`.
+ */
+export function checkExpense(group: Group, input: ExpenseFields, leaveRule = true): Outcome<ExpenseFields> {
+  const description = input.description.trim()
+  if (!description) return fail('missing-description')
+  if (!isValidDate(input.date)) return fail('invalid-date')
+  if (!group.categories.some((c) => c.id === input.category)) return fail('unknown-category')
+  if (!isCurrency(input.currency)) return fail('invalid-currency')
+  if (!isAmount(input.amount)) return fail('invalid-amount')
+  const foreign = input.currency !== group.currency
+  if (foreign && input.rate === undefined) return fail('missing-rate')
+  const fields: ExpenseFields = {
+    description,
+    date: input.date,
+    category: input.category,
+    amount: input.amount,
+    currency: input.currency,
+    ...(foreign ? { rate: input.rate } : {}),
+    payers: input.payers.map((p) => ({ person: p.person, amount: p.amount })),
+    split: copySplit(input.split),
+  }
+  const known = new Set(group.people.map((p) => p.id))
+  if (!personIds(fields).every((id) => known.has(id))) return fail('unknown-person')
+  const expense = toLedgerExpense(group, fields)
+  const payers = checkPayers(fields.amount, expense.payers)
+  if (!payers.ok) return fail(`payers-${payers.error}` as const, payers.at)
+  const home = expenseInHome(expense, group.currency)
+  if (!home.ok) return home
+  if (leaveRule) {
+    const left = checkExpensePeople(expense, group.people)
+    if (!left.ok) return left
+  }
+  const { split } = fields
+  return ok({
+    ...fields,
+    payers: fields.payers.filter((p) => p.amount > 0),
+    split: split.kind === 'exact' ? { kind: 'exact', values: split.values.filter((v) => v.value > 0) } : split,
+  })
+}
+
+function checkRepeat(repeat: RepeatFields, start: IsoDate): Outcome<RepeatFields> {
+  if (repeat.every !== 'week' && repeat.every !== 'month') return fail('invalid-repeat')
+  if (repeat.until === undefined) return ok({ every: repeat.every })
+  if (!isValidDate(repeat.until) || repeat.until < start) return fail('invalid-until')
+  return ok({ every: repeat.every, until: repeat.until })
+}
+
+function checkPayment(group: Group, p: PaymentFields): Outcome<PaymentFields> {
+  const known = new Set(group.people.map((x) => x.id))
+  if (!known.has(p.from) || !known.has(p.to)) return fail('unknown-person')
+  if (p.from === p.to) return fail('same-person')
+  if (!isAmount(p.amount)) return fail('invalid-amount')
+  if (!isValidDate(p.date)) return fail('invalid-date')
+  return ok({ from: p.from, to: p.to, amount: p.amount, date: p.date })
+}
+
+const expenseParams = (f: ExpenseFields): Params => ({
+  description: f.description,
+  amount: f.amount,
+  currency: f.currency,
+  date: f.date,
+})
+
+/** Marks a copy's date so regeneration never re-creates it. */
+const skip = (group: Group, series: Series, date: IsoDate): Group => ({
+  ...group,
+  series: put(group.series, { ...series, skipped: [...series.skipped, date].sort() }),
+})
+
+/** Ends a series the day before `date` and deletes its copies from `date` on; drops it if nothing is left. */
+function endSeries(group: Group, series: Series, date: IsoDate): Group {
+  const until = addDays(date, -1)
+  const rest = group.series.filter((s) => s.id !== series.id)
+  return {
+    ...group,
+    expenses: group.expenses.filter((e) => !(e.series === series.id && e.date >= date)),
+    series: until < series.template.date ? rest : put(rest, { ...series, until }),
+  }
+}
+
+/** Applies one change after validating it, then brings repeat copies up to `ctx.today`. Never throws for bad input. */
+export function applyAction(data: Data, action: DataAction, ctx: Context): Outcome<Applied> {
+  const result = change(data, action, ctx)
+  if (!result.ok) return result
+  return ok({ ...result.value, data: regenerate(result.value.data, ctx.today) })
+}
+
+function change(data: Data, action: DataAction, ctx: Context): Outcome<Applied> {
+  if (action.type === 'create-group') {
+    const name = checkName(action.name, data.groups)
+    if (!name.ok) return name
+    if (!isCurrency(action.currency)) return fail('invalid-currency')
+    const id = ctx.newId()
+    const group: Group = {
+      id,
+      name: name.value,
+      currency: action.currency,
+      people: [],
+      categories: BUILTIN_CATEGORIES.map((builtin) => ({ id: ctx.newId(), name: BUILTIN_NAMES[builtin], builtin })),
+      expenses: [],
+      series: [],
+      payments: [],
+    }
+    return ok({
+      data: { groups: put(data.groups, group) },
+      value: id,
+      log: { code: action.type, params: { name: group.name, currency: group.currency } },
+    })
+  }
+  const group = data.groups.find((g) => g.id === action.group)
+  if (!group) return fail('unknown-group')
+  if (action.type === 'delete-group') {
+    return ok({ data: { groups: data.groups.filter((g) => g !== group) }, log: { code: action.type, params: { name: group.name } } })
+  }
+  const result = changeGroup(data, group, action, ctx)
+  if (!result.ok) return result
+  const { group: next, value, params } = result.value
+  return ok({
+    data: { groups: put(data.groups, next) },
+    value,
+    log: { code: action.type, params: { group: group.name, ...params } },
+  })
+}
+
+function changeGroup(data: Data, group: Group, action: DataAction, ctx: Context): Outcome<GroupChange> {
+  switch (action.type) {
+    case 'rename-group': {
+      const name = checkName(action.name, data.groups, group.id)
+      if (!name.ok) return name
+      return ok({ group: { ...group, name: name.value }, params: { from: group.name, to: name.value } })
+    }
+    case 'set-group-currency': {
+      if (!isCurrency(action.currency)) return fail('invalid-currency')
+      if (group.expenses.length || group.payments.length || group.series.length) return fail('currency-locked')
+      return ok({ group: { ...group, currency: action.currency }, params: { from: group.currency, to: action.currency } })
+    }
+    case 'add-person': {
+      const name = checkName(action.name, group.people)
+      if (!name.ok) return name
+      const id = ctx.newId()
+      return ok({ group: { ...group, people: put(group.people, { id, name: name.value }) }, value: id, params: { name: name.value } })
+    }
+    case 'rename-person':
+    case 'set-left':
+    case 'clear-left':
+    case 'remove-person':
+      return changePerson(group, action)
+    case 'add-category': {
+      const name = checkName(action.name, group.categories)
+      if (!name.ok) return name
+      const id = ctx.newId()
+      return ok({
+        group: { ...group, categories: put(group.categories, { id, name: name.value }) },
+        value: id,
+        params: { name: name.value },
+      })
+    }
+    case 'rename-category':
+    case 'delete-category':
+      return changeCategory(group, action)
+    case 'add-expense': {
+      const fields = checkExpense(group, action.expense)
+      if (!fields.ok) return fields
+      const params = expenseParams(fields.value)
+      const id = ctx.newId()
+      if (!action.repeat) {
+        return ok({ group: { ...group, expenses: put(group.expenses, { ...fields.value, id }) }, value: id, params })
+      }
+      const repeat = checkRepeat(action.repeat, fields.value.date)
+      if (!repeat.ok) return repeat
+      const series: Series = { id, template: fields.value, ...repeat.value, skipped: [] }
+      return ok({ group: { ...group, series: put(group.series, series) }, value: id, params: { ...params, every: repeat.value.every } })
+    }
+    case 'edit-expense':
+    case 'delete-expense':
+      return changeExpense(group, action, ctx)
+    case 'add-payment':
+    case 'edit-payment': {
+      const old = action.type === 'edit-payment' ? group.payments.find((p) => p.id === action.id) : undefined
+      if (action.type === 'edit-payment' && !old) return fail('unknown-payment')
+      const fields = checkPayment(group, action.payment)
+      if (!fields.ok) return fields
+      const id = old?.id ?? ctx.newId()
+      return ok({
+        group: { ...group, payments: put(group.payments, { ...fields.value, id }) },
+        value: old ? undefined : id,
+        params: paymentParams(group, fields.value),
+      })
+    }
+    case 'delete-payment': {
+      const old = group.payments.find((p) => p.id === action.id)
+      if (!old) return fail('unknown-payment')
+      return ok({ group: { ...group, payments: group.payments.filter((p) => p !== old) }, params: paymentParams(group, old) })
+    }
+    default:
+      return fail('unknown-group')
+  }
+}
+
+function paymentParams(group: Group, p: PaymentFields): Params {
+  const name = (id: Id) => group.people.find((x) => x.id === id)?.name ?? ''
+  return { from: name(p.from), to: name(p.to), amount: p.amount, currency: group.currency, date: p.date }
+}
+
+type PersonAction = Extract<DataAction, { type: 'rename-person' | 'set-left' | 'clear-left' | 'remove-person' }>
+
+function changePerson(group: Group, action: PersonAction): Outcome<GroupChange> {
+  const person = group.people.find((p) => p.id === action.id)
+  if (!person) return fail('unknown-person')
+  const params = { name: person.name }
+  switch (action.type) {
+    case 'rename-person': {
+      const name = checkName(action.name, group.people, person.id)
+      if (!name.ok) return name
+      return ok({ group: { ...group, people: put(group.people, { ...person, name: name.value }) }, params: { from: person.name, to: name.value } })
+    }
+    case 'set-left': {
+      const allowed = checkLeaveDate(person, action.date, ledgerExpenses(group))
+      if (!allowed.ok) return allowed
+      return ok({ group: { ...group, people: put(group.people, { ...person, left: action.date }) }, params: { ...params, date: action.date } })
+    }
+    case 'clear-left': {
+      const rest = { ...person }
+      delete rest.left
+      return ok({ group: { ...group, people: put(group.people, rest) }, params })
+    }
+    case 'remove-person': {
+      const check = checkRemovePerson(person, ledgerExpenses(group), ledgerPayments(group))
+      const series = group.series.filter((s) => personIds(s.template).includes(person.id)).length
+      if (!check.ok) return { ok: false, error: check.error, counts: { expenses: check.expenses, payments: check.payments, series } }
+      if (series) return { ok: false, error: 'in-series', counts: { expenses: 0, payments: 0, series } }
+      return ok({ group: { ...group, people: group.people.filter((p) => p !== person) }, params })
+    }
+  }
+}
+
+type CategoryAction = Extract<DataAction, { type: 'rename-category' | 'delete-category' }>
+
+function changeCategory(group: Group, action: CategoryAction): Outcome<GroupChange> {
+  const category = group.categories.find((c) => c.id === action.id)
+  if (!category) return fail('unknown-category')
+  const other = group.categories.find((c) => c.builtin === 'other')
+  if (category.builtin === 'other' || !other) return fail('category-locked')
+  const key: Params = category.builtin ? { key: category.builtin } : {}
+  if (action.type === 'rename-category') {
+    const name = checkName(action.name, group.categories, category.id)
+    if (!name.ok) return name
+    return ok({
+      group: { ...group, categories: put(group.categories, { id: category.id, name: name.value }) },
+      params: { from: category.name, ...key, to: name.value },
+    })
+  }
+  const move = <T extends ExpenseFields>(e: T): T => (e.category === category.id ? { ...e, category: other.id } : e)
+  return ok({
+    group: {
+      ...group,
+      categories: group.categories.filter((c) => c !== category),
+      expenses: group.expenses.map(move),
+      series: group.series.map((s) => (s.template.category === category.id ? { ...s, template: move(s.template) } : s)),
+    },
+    params: { name: category.name, ...key },
+  })
+}
+
+type ExpenseAction = Extract<DataAction, { type: 'edit-expense' | 'delete-expense' }>
+
+function changeExpense(group: Group, action: ExpenseAction, ctx: Context): Outcome<GroupChange> {
+  const old = group.expenses.find((e) => e.id === action.id)
+  if (!old) return fail('unknown-expense')
+  const series = old.series === undefined ? undefined : group.series.find((s) => s.id === old.series)
+  if (series && !action.scope) return fail('missing-scope')
+  const scope: Params = series && action.scope ? { scope: action.scope } : {}
+  if (action.type === 'delete-expense') {
+    const params = { ...expenseParams(old), ...scope }
+    if (series && action.scope === 'this-and-later') return ok({ group: endSeries(group, series, old.date), params })
+    const g = series ? skip(group, series, old.date) : group
+    return ok({ group: { ...g, expenses: g.expenses.filter((e) => e.id !== old.id) }, params })
+  }
+  const fields = checkExpense(group, action.expense)
+  if (!fields.ok) return fields
+  const params = { ...expenseParams(fields.value), ...scope }
+  if (!series || action.scope === 'this') {
+    // Detached: a plain expense now, and its date is skipped so the series never re-creates it.
+    const g = series ? skip(group, series, old.date) : group
+    return ok({ group: { ...g, expenses: put(g.expenses, { ...fields.value, id: old.id }) }, params })
+  }
+  const repeat = checkRepeat(action.repeat ?? { every: series.every, until: series.until }, fields.value.date)
+  if (!repeat.ok) return repeat
+  const ended = endSeries(group, series, old.date)
+  const id = ctx.newId()
+  return ok({
+    group: { ...ended, series: put(ended.series, { id, template: fields.value, ...repeat.value, skipped: [] }) },
+    value: id,
+    params,
+  })
+}
+
+/**
+ * Brings repeat copies in line with their series as of `today`. Untouched copies are derived data:
+ * each series gets exactly one copy per due, non-skipped date whose people had not left, built from
+ * its template with the id `<series>:<date>`; any other copy (orphaned by undo, past `until`) is
+ * removed. Idempotent, and returns `data` itself when nothing changes, so undo and redo can apply
+ * their saved changes and call this afterwards without fighting it.
+ */
+export function regenerate(data: Data, today: IsoDate): Data {
+  let changed = false
+  const groups = data.groups.map((g) => {
+    const next = regenerateGroup(g, today)
+    if (next !== g) changed = true
+    return next
+  })
+  return changed ? { groups } : data
+}
+
+function regenerateGroup(group: Group, today: IsoDate): Group {
+  if (group.series.length === 0 && !group.expenses.some((e) => e.series !== undefined)) return group
+  const plain = new Set(group.expenses.filter((e) => e.series === undefined).map((e) => e.id))
+  const wanted = new Map<Id, GroupExpense>()
+  for (const s of group.series) {
+    if (!checkExpense(group, s.template, false).ok) continue
+    const expense = toLedgerExpense(group, s.template)
+    const skipped = new Set(s.skipped)
+    for (const date of repeatDates({ every: s.every, start: s.template.date, until: s.until }, today)) {
+      const id = copyId(s.id, date)
+      if (skipped.has(date) || plain.has(id)) continue
+      if (!checkExpensePeople({ ...expense, date }, group.people).ok) continue
+      wanted.set(id, { ...s.template, date, id, series: s.id })
+    }
+  }
+  let changed = false
+  const expenses: GroupExpense[] = []
+  for (const e of group.expenses) {
+    if (e.series === undefined) {
+      expenses.push(e)
+      continue
+    }
+    const want = wanted.get(e.id)
+    wanted.delete(e.id)
+    if (want && equal(e, want)) expenses.push(e)
+    else {
+      changed = true
+      if (want) expenses.push(want)
+    }
+  }
+  if (wanted.size > 0) changed = true
+  return changed ? { ...group, expenses: [...expenses, ...wanted.values()].sort(byId) } : group
+}
