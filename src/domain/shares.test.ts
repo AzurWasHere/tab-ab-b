@@ -169,7 +169,7 @@ describe('checkPayers', () => {
 })
 
 describe('splitReceipt', () => {
-  it('splits lines evenly and tax and tip in proportion to line totals', () => {
+  it('splits lines evenly and shares tax and tip separately in proportion to line totals', () => {
     const result = value(
       splitReceipt({
         lines: [
@@ -180,9 +180,12 @@ describe('splitReceipt', () => {
         tip: 101,
       }),
     )
-    // Line totals: Zoe 2333, amy 334, Bob 333 (3000). Extras 401: 311.84…, 44.64…, 44.51… -> 311, 44, 44 + 2 leftover.
+    // Line totals: Zoe 2333, amy 334, Bob 333 (3000).
+    // Tax 300: 233.3, 33.4, 33.3 -> 233, 33, 33 + 1 leftover to amy.
+    // Tip 101: 78.54…, 11.24…, 11.21… -> 78, 11, 11 + 1 leftover to amy.
+    // Pooling 401 instead would give 311, 45, 45: Bob would wrongly get amy's tip cent.
     expect(result.amount).toBe(3401)
-    expect(byName(result.shares)).toEqual({ Zoe: 2333 + 311, amy: 334 + 45, Bob: 333 + 45 })
+    expect(byName(result.shares)).toEqual({ Zoe: 2333 + 233 + 78, amy: 334 + 34 + 12, Bob: 333 + 33 + 11 })
     expect(total(result.shares)).toBe(result.amount)
   })
 

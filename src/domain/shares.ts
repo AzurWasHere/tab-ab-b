@@ -113,8 +113,8 @@ export type ReceiptError =
 const isCentsOrZero = (value: number): boolean => value === 0 || isAmount(value)
 
 /**
- * Each line is split evenly between its sharers; tax and tip together are shared in proportion
- * to each person's line total. Both use the penny rule. amount = lines + tax + tip.
+ * Each line is split evenly between its sharers; tax and tip are each shared in proportion
+ * to each person's line total. All use the penny rule. amount = lines + tax + tip.
  * Line errors carry the line index in `at`.
  */
 export function splitReceipt(receipt: Receipt): Result<{ amount: Cents; shares: Share[] }, ReceiptError> {
@@ -137,8 +137,14 @@ export function splitReceipt(receipt: Receipt): Result<{ amount: Cents; shares: 
   const people = [...totals.values()]
   const amount = sum(people.map((s) => s.amount)) + tax + tip
   if (amount > MAX_AMOUNT) return fail('too-large')
-  const extras = proportional(tax + tip, people.map((s) => ({ person: s.person, weight: s.amount })))
-  return ok({ amount, shares: people.map((s, i) => ({ person: s.person, amount: s.amount + extras[i].amount })) })
+  const weights = people.map((s) => ({ person: s.person, weight: s.amount }))
+  // Separate passes, not one pooled pot: pooling can move a leftover cent to someone else.
+  const taxShares = proportional(tax, weights)
+  const tipShares = proportional(tip, weights)
+  return ok({
+    amount,
+    shares: people.map((s, i) => ({ person: s.person, amount: s.amount + taxShares[i].amount + tipShares[i].amount })),
+  })
 }
 
 /** An exchange rate in millionths: 1 unit of the expense currency = rate / 1,000,000 units of the home currency. */
