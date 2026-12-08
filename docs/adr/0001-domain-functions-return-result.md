@@ -13,3 +13,5 @@ Domain functions return `Result<T, E>`: `{ok:true,value}` or `{ok:false,error,at
 ## Consequences
 
 Callers must handle failure, and the UI owns the wording. Rejected: throwing errors, and returning messages (reasons not recorded).
+
+Exception: `checkRemovePerson` returns its own shape with counts (ADR 0009).

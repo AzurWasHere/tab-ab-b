@@ -46,6 +46,11 @@ If the change cannot be seen working, say so; never imply verification that did 
 - Typed numbers parse to scaled integers (cents, millionths, hundredths, whole parts); large products use BigInt (`docs/adr/0002-typed-numbers-are-scaled-integers.md`).
 - Shares are `Share[]` of `{person:{id,name}, amount}` in input order, not maps by id (`docs/adr/0003-shares-are-ordered-arrays.md`).
 - Alphabetical order everywhere uses `compareByName` (`docs/adr/0004-alphabetical-order-uses-compare-by-name.md`).
+- Dates are `IsoDate` strings, compared as text and changed only through `src/domain/dates.ts` (`docs/adr/0005-dates-are-iso-strings.md`).
+- Name uniqueness uses only `sameName` and `normalizeName` (`docs/adr/0006-name-uniqueness-uses-same-name.md`).
+- Errors about a person or expense set `at` to an index into the list passed in (`docs/adr/0007-errors-point-at-list-index.md`).
+- Ledger functions take plain `Expense` and compute home amounts via `expenseInHome`, never stored (`docs/adr/0008-ledger-takes-plain-expense.md`).
+- `checkRemovePerson` returns its own shape with counts, the one exception to ADR 0001 (`docs/adr/0009-check-remove-person-returns-counts.md`).
 
 ## Review checklist
 
