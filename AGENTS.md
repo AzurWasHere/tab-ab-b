@@ -42,6 +42,8 @@ If the change cannot be seen working, say so; never imply verification that did 
 - Reuse the repo's components and the design tokens in `src/index.css` before writing new markup; extend variants rather than restyle locally.
 - Semantic HTML before ARIA; keyboard access and visible focus are required; handle loading, empty and error states.
 - Validate every input at the boundary where it enters the app.
+- Validation rules return `Result<T>` from `src/tab/model.ts` and never throw (`validateExpense` returns `errors`, one per field). See `docs/adr/0001-result-type-for-validation.md`.
+- Tab rules live in `src/tab/`; UI imports from `src/tab/index.ts` and does not re-implement them. See `docs/adr/0002-tab-rules-live-in-src-tab.md`.
 
 ## Review checklist
 
