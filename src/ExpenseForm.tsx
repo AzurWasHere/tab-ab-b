@@ -61,6 +61,7 @@ export function ExpenseForm({ group, initial, repeatChoices, initialRepeat, subm
   const radioName = useId()
   const amountName = useId()
   const repeatName = useId()
+  const errorIds = useId()
   // The receipt line whose name gets focus after a line is added or removed; a new object each time.
   const [focusLine, setFocusLine] = useState<{ key: string }>()
 
@@ -121,10 +122,19 @@ export function ExpenseForm({ group, initial, repeatChoices, initialRepeat, subm
       <p className="hint">{value === 0 ? t.allAssigned : value > 0 ? t.leftToAssign(format(value)) : t.overBy(format(-value))}</p>
     )
 
-  /** An error about a whole group of inputs; focusable so a failed save can land on it. */
+  const errorId = (key: string) => `${errorIds}-${key}`
+  /** The ids of the group errors shown among `keys`, for `aria-describedby`; undefined when none is shown. */
+  const linked = (...keys: string[]) => keys.filter((k) => errors[k]).map(errorId).join(' ') || undefined
+  /** Ties a checkbox or radio to the group errors among `keys` and marks it invalid while one shows. */
+  const invalidBy = (...keys: string[]) => {
+    const ids = linked(...keys)
+    return { 'aria-describedby': ids, 'aria-invalid': ids ? true : undefined }
+  }
+
+  /** An error about a whole group of inputs, linked to them by `linked`; focusable so a failed save can land on it. */
   const groupError = (key: string): ReactNode =>
     error(key) && (
-      <p className="field-error" role="alert" tabIndex={-1} data-error>
+      <p id={errorId(key)} className="field-error" role="alert" tabIndex={-1} data-error>
         {error(key)}
       </p>
     )
@@ -147,7 +157,7 @@ export function ExpenseForm({ group, initial, repeatChoices, initialRepeat, subm
           <div className="choices">
             {repeatChoices.map((choice) => (
               <label key={choice} className="check">
-                <input type="radio" name={repeatName} checked={form.repeat === choice} onChange={() => set({ repeat: choice })} />
+                <input type="radio" name={repeatName} {...invalidBy('repeat')} checked={form.repeat === choice} onChange={() => set({ repeat: choice })} />
                 {t.repeatChoices[choice]}
               </label>
             ))}
@@ -208,7 +218,7 @@ export function ExpenseForm({ group, initial, repeatChoices, initialRepeat, subm
 
       {form.receipt && (
         <>
-          <fieldset className="stack">
+          <fieldset className="stack" aria-describedby={linked('lines', 'amount')}>
             <legend>{t.receiptLines}</legend>
             <ol className="lines">
               {form.lines.map((line, i) => (
@@ -236,6 +246,7 @@ export function ExpenseForm({ group, initial, repeatChoices, initialRepeat, subm
                         <label key={p.id} className="check">
                           <input
                             type="checkbox"
+                            {...invalidBy(`line-${i}-sharers`)}
                             checked={line.sharers.includes(p.id)}
                             onChange={(e) =>
                               setLine(i, { sharers: e.target.checked ? [...line.sharers, p.id] : line.sharers.filter((id) => id !== p.id) })
@@ -287,6 +298,7 @@ export function ExpenseForm({ group, initial, repeatChoices, initialRepeat, subm
                 label={p.name}
                 value={form.paid[p.id] ?? ''}
                 error={error(`paid-${p.id}`)}
+                describedBy={linked('payers')}
                 onChange={(text) => set({ paid: { ...form.paid, [p.id]: text } })}
               />
             ))}
@@ -364,7 +376,7 @@ export function ExpenseForm({ group, initial, repeatChoices, initialRepeat, subm
                       <input
                         type="checkbox"
                         checked={form.sharers.includes(p.id)}
-                        aria-invalid={errors[`share-${p.id}`] ? true : undefined}
+                        {...invalidBy(`share-${p.id}`, 'sharers')}
                         onChange={(e) =>
                           set({ sharers: e.target.checked ? [...form.sharers, p.id] : form.sharers.filter((id) => id !== p.id) })
                         }
@@ -377,6 +389,7 @@ export function ExpenseForm({ group, initial, repeatChoices, initialRepeat, subm
                       label={p.name}
                       value={form.values[p.id] ?? ''}
                       error={error(`share-${p.id}`)}
+                      describedBy={linked('sharers')}
                       onChange={(text) => set({ values: { ...form.values, [p.id]: text } })}
                     />
                   )}

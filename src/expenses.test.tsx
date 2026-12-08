@@ -113,6 +113,52 @@ describe('Expenses', () => {
     expect((line(1).getByLabelText('Item') as HTMLInputElement).value).toBe('Steak')
   })
 
+  it('ties each group error to the inputs it is about and marks them invalid', () => {
+    addPeople('Ana', 'Bob')
+    render(<Selected />)
+    /** The control is invalid and described by the alert with this text, alongside any description it had. */
+    const linkedTo = (control: HTMLElement, text: RegExp) => {
+      const alert = dialog().getAllByRole('alert').find((a) => text.test(a.textContent ?? ''))!
+      expect(control.getAttribute('aria-invalid')).toBe('true')
+      expect(control.getAttribute('aria-describedby')?.split(' ')).toContain(alert.id)
+    }
+    fireEvent.click(screen.getByText('Add expense'))
+    type('Description', 'Dinner')
+    type('Amount', '30')
+    fireEvent.click(dialog().getByLabelText('Ana'))
+    fireEvent.click(dialog().getByLabelText('Bob'))
+    fireEvent.click(dialog().getByLabelText('Several people paid'))
+    fireEvent.click(dialog().getByText('Add'))
+    // Even split with nobody sharing: the checkboxes.
+    const sharer = dialog().getAllByLabelText('Ana').find((e) => e.getAttribute('type') === 'checkbox')!
+    linkedTo(sharer, /at least one person/)
+    expect(document.activeElement).toBe(sharer)
+
+    // Payers that do not add up: each payer's amount input.
+    fireEvent.click(sharer)
+    const [paidAna, paidBob] = dialog().getAllByRole('textbox').filter((e) => ['Ana', 'Bob'].includes(e.closest('.field')?.querySelector('label')?.textContent ?? ''))
+    fireEvent.change(paidAna, { target: { value: '10' } })
+    linkedTo(paidAna, /amounts paid must add up/)
+    linkedTo(paidBob, /amounts paid must add up/)
+    fireEvent.change(paidAna, { target: { value: '30' } })
+    expect(paidAna.hasAttribute('aria-invalid')).toBe(false)
+    expect(paidAna.hasAttribute('aria-describedby')).toBe(false)
+
+    // Exact shares that do not add up: each share input.
+    fireEvent.click(dialog().getByLabelText('Exact amounts'))
+    const shares = within(dialog().getByRole('group', { name: 'Amount for each person', hidden: true }))
+    fireEvent.change(shares.getByLabelText('Ana'), { target: { value: '5' } })
+    linkedTo(shares.getByLabelText('Ana'), /shares must add up/)
+
+    // A receipt line nobody shares: that line's checkboxes. It starts with the even split's sharers, Ana alone.
+    fireEvent.click(dialog().getByLabelText('Receipt'))
+    const line = within(dialog().getByRole('group', { name: 'Line 1', hidden: true }))
+    fireEvent.change(line.getByLabelText('Item'), { target: { value: 'Soup' } })
+    fireEvent.change(line.getByLabelText('Price'), { target: { value: '30' } })
+    fireEvent.click(line.getByLabelText('Ana'))
+    linkedTo(line.getByLabelText('Bob'), /at least one person/)
+  })
+
   it('deletes after confirmation', () => {
     addPeople('Ana')
     render(<Selected />)
