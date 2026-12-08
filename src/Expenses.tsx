@@ -1,11 +1,13 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useAnnounce, useChange } from './act'
 import { Dialog } from './components/Dialog'
 import { compareDates } from './domain/dates'
 import { expenseInHome } from './domain/ledger'
 import { formatAmount } from './domain/money'
 import { compareByName } from './domain/shares'
+import { ExpenseFiltersForm } from './ExpenseFilters'
 import { ExpenseForm } from './ExpenseForm'
+import { listTotal, matchesFilters, NO_FILTERS, type FilterForm } from './expense-search'
 import { categoryName, errorText, formatDate, useT } from './i18n'
 import type { Scope } from './state/actions'
 import { byId, toLedgerExpense, type Group, type GroupExpense, type Id, type Series } from './state/model'
@@ -16,9 +18,14 @@ type Mode = 'add' | 'edit' | 'delete'
 const seriesOf = (group: Group, e: GroupExpense): Series | undefined =>
   e.series === undefined ? undefined : group.series.find((s) => s.id === e.series)
 
+/** How long typing pauses before the listed count and total are read out, so each keystroke is not. */
+const ANNOUNCE_DELAY = 800
+
 /**
  * The group's expenses, newest first (by date, then creation): add (once or repeating), edit and delete
  * with confirmation. A repeat copy first asks whether the change is for just it or for later ones too.
+ * Search and filters narrow the list (UI state only, never saved); the count and home-currency total of
+ * what is listed update live and are read out once the filters settle.
  */
 export function Expenses({ group }: { group: Group }) {
   const t = useT()
@@ -32,10 +39,30 @@ export function Expenses({ group }: { group: Group }) {
   const close = () => setEditing(undefined)
   const scopeOf = (): { scope?: Scope } => (series ? { scope: editing?.scope } : {})
   const later = series && editing?.scope === 'this-and-later'
+  const [filters, setFilters] = useState<FilterForm>(NO_FILTERS)
+  const announceTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(announceTimer.current), [])
 
   if (group.people.length === 0) return <p className="muted">{t.needPeople}</p>
 
   const expenses = [...group.expenses].sort((a, b) => compareDates(b.date, a.date) || byId(b, a))
+  const listedBy = (f: FilterForm) => {
+    // A person or category removed in another window filters nothing, matching what the select then shows.
+    const known = {
+      person: group.people.some((p) => p.id === f.person) ? f.person : '',
+      category: group.categories.some((c) => c.id === f.category) ? f.category : '',
+    }
+    const listed = expenses.filter((e) => matchesFilters(e, { ...f, ...known }))
+    const totals = listTotal(group, listed)
+    return { listed, totals, said: listed.length === 0 ? t.noMatches : t.listed(listed.length, formatAmount(totals.total, group.currency, t.lang)) }
+  }
+  const { listed, totals, said } = listedBy(filters)
+  const filter = (next: FilterForm) => {
+    setFilters(next)
+    const text = listedBy(next).said
+    clearTimeout(announceTimer.current)
+    announceTimer.current = setTimeout(() => announce(text), ANNOUNCE_DELAY)
+  }
 
   const remove = (e: GroupExpense, scope?: Scope) => {
     const refusal = change({ type: 'delete-expense', group: group.id, id: e.id, ...(scope && { scope }) }, t.expenseDeleted(e.description))
@@ -50,8 +77,15 @@ export function Expenses({ group }: { group: Group }) {
       {expenses.length === 0 ? (
         <p className="muted">{t.noExpenses}</p>
       ) : (
+        <>
+          <ExpenseFiltersForm group={group} form={filters} onChange={(patch) => filter({ ...filters, ...patch })} onClear={() => filter(NO_FILTERS)} />
+          <p className="listed">{said}</p>
+          {totals.skipped > 0 && <p className="hint">{t.notCounted(totals.skipped)}</p>}
+        </>
+      )}
+      {listed.length > 0 && (
         <ul className="rows">
-          {expenses.map((e) => (
+          {listed.map((e) => (
             <ExpenseRow key={e.id} group={group} expense={e} onEdit={() => setEditing({ mode: 'edit', id: e.id })} onDelete={() => setEditing({ mode: 'delete', id: e.id })} />
           ))}
         </ul>

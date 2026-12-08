@@ -139,6 +139,26 @@ const en = {
   expenseAdded: (d: string) => `Expense “${d}” added.`,
   expenseSaved: (d: string) => `Expense “${d}” saved.`,
   expenseDeleted: (d: string) => `Expense “${d}” deleted.`,
+  searchFilters: 'Search and filters',
+  search: 'Search',
+  searchHint: 'Description or receipt line; capitals and accents do not count.',
+  person: 'Person',
+  everyone: 'Everyone',
+  allCategories: 'All categories',
+  from: 'From',
+  to: 'To',
+  clearFilters: 'Clear filters',
+  listed: (n: number, total: string) => `${plural(n, 'expense', 'expenses')}, total ${total}`,
+  noMatches: 'No expenses match these filters.',
+  notCounted: (n: number) =>
+    n === 1
+      ? '1 expense is left out of the totals because it has a problem. Edit or delete it.'
+      : `${n} expenses are left out of the totals because they have a problem. Edit or delete them.`,
+  summary: 'Summary',
+  byCategory: 'Spending by category',
+  byMonth: 'Spending by month',
+  month: 'Month',
+  total: 'Total',
   balances: 'Balances',
   owes: (x: string) => `owes ${x}`,
   isOwed: (x: string) => `is owed ${x}`,
@@ -402,6 +422,26 @@ const es: Messages = {
   expenseAdded: (d) => `Gasto «${d}» añadido.`,
   expenseSaved: (d) => `Gasto «${d}» guardado.`,
   expenseDeleted: (d) => `Gasto «${d}» eliminado.`,
+  searchFilters: 'Búsqueda y filtros',
+  search: 'Buscar',
+  searchHint: 'Descripción o línea del recibo; no cuentan mayúsculas ni tildes.',
+  person: 'Persona',
+  everyone: 'Todos',
+  allCategories: 'Todas',
+  from: 'Desde',
+  to: 'Hasta',
+  clearFilters: 'Quitar filtros',
+  listed: (n, total) => `${plural(n, 'gasto', 'gastos')}, total ${total}`,
+  noMatches: 'Ningún gasto coincide con estos filtros.',
+  notCounted: (n) =>
+    n === 1
+      ? '1 gasto queda fuera de los totales porque tiene un problema. Edítalo o elimínalo.'
+      : `${n} gastos quedan fuera de los totales porque tienen un problema. Edítalos o elimínalos.`,
+  summary: 'Resumen',
+  byCategory: 'Gasto por categoría',
+  byMonth: 'Gasto por mes',
+  month: 'Mes',
+  total: 'Total',
   balances: 'Saldos',
   owes: (x) => `debe ${x}`,
   isOwed: (x) => `le deben ${x}`,
@@ -544,6 +584,15 @@ const pad = (n: number) => String(n).padStart(2, '0')
 export function formatDate(date: IsoDate, lang: Language): string {
   const [y, m, d] = date.split('-')
   return lang === 'es' ? `${d}/${m}/${y}` : `${m}/${d}/${y}`
+}
+
+/** A `YYYY-MM` month in words: `December 2026` (en), `diciembre de 2026` (es). */
+export function formatMonth(month: string, lang: Language): string {
+  const [y, m] = month.split('-').map(Number)
+  // UTC both ways, so the device's time zone cannot move it into another month.
+  return new Intl.DateTimeFormat(lang === 'es' ? 'es-ES' : 'en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
+    Date.UTC(y, m - 1, 1),
+  )
 }
 
 /** Hundredths of a percent as a percentage in the language, e.g. 3334 as `33.34%` (en) or `33,34 %` (es). */

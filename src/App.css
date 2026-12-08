@@ -373,7 +373,8 @@ fieldset.plain {
   border: 0;
   padding: 0;
 }
-.receipt-total {
+.receipt-total,
+.listed {
   color: var(--text-h);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -397,4 +398,63 @@ fieldset.plain {
 /* Shares with no control beside them: name and amount on one line. */
 .people.totals li {
   align-items: center;
+}
+
+/* Summary tables side by side when there is room; each fits its column, so no sideways scroll on a phone. */
+.summary-tables {
+  display: grid;
+  gap: var(--gap) 1.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  align-items: start;
+}
+.summary {
+  width: 100%;
+  border-collapse: collapse;
+}
+.summary caption {
+  text-align: start;
+  font-weight: 600;
+  color: var(--text-h);
+  padding-bottom: 0.5rem;
+}
+.summary th,
+.summary td {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+  text-align: start;
+  vertical-align: top;
+  font-weight: normal;
+}
+.summary thead th {
+  font-size: 0.875rem;
+}
+/* The label column takes the free width, so a row's bar is a share of all of it. */
+.summary tbody th {
+  width: 100%;
+  color: var(--text-h);
+  overflow-wrap: anywhere;
+}
+/* The amount column. */
+.summary :is(th, td):last-child {
+  text-align: end;
+  white-space: nowrap;
+  padding-inline-start: 1rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-h);
+}
+.summary thead th:last-child {
+  color: var(--text);
+}
+.summary tfoot :is(th, td) {
+  font-weight: 600;
+  color: var(--text-h);
+  border-bottom: 0;
+}
+/* A row's amount relative to the largest; the number beside it always says the same. */
+.bar {
+  display: block;
+  height: 0.375rem;
+  margin-top: 0.25rem;
+  border-radius: 999px;
+  background: var(--accent);
 }

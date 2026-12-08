@@ -1,5 +1,5 @@
 import { describe as group, expect, it } from 'vitest'
-import { describe, errorText, formatDate, MESSAGES, parseDate } from './i18n'
+import { describe, errorText, formatDate, formatMonth, MESSAGES, parseDate } from './i18n'
 import { BUILTIN_CATEGORY_NAMES } from './state/actions'
 import type { BuiltinCategory, LogEntry } from './state/model'
 
@@ -7,6 +7,12 @@ group('dates per language', () => {
   it('formats English month/day/year and Spanish day/month/year', () => {
     expect(formatDate('2026-02-07', 'en')).toBe('02/07/2026')
     expect(formatDate('2026-02-07', 'es')).toBe('07/02/2026')
+  })
+
+  it('writes a month in words in each language', () => {
+    expect(formatMonth('2026-12', 'en')).toBe('December 2026')
+    expect(formatMonth('2026-12', 'es')).toBe('diciembre de 2026')
+    expect(formatMonth('2027-01', 'en')).toBe('January 2027')
   })
 
   it('reads typed dates in the language order', () => {

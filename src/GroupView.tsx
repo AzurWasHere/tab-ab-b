@@ -6,6 +6,7 @@ import { GroupSettings } from './GroupSettings'
 import { useT, type Messages } from './i18n'
 import { Payments } from './Payments'
 import { People } from './People'
+import { Summary } from './Summary'
 import type { Group } from './state/model'
 
 interface Section {
@@ -24,6 +25,7 @@ const SECTIONS: Section[] = [
   { id: 'settle-up', title: (t) => t.settleUp, Component: SettleUp },
   { id: 'expenses', title: (t) => t.expenses, Component: Expenses },
   { id: 'payments', title: (t) => t.payments, Component: Payments },
+  { id: 'summary', title: (t) => t.summary, Component: Summary },
   { id: 'categories', title: (t) => t.categoryList, Component: Categories },
   { id: 'settings', title: (t) => t.groupSettings, Component: GroupSettings },
 ]
