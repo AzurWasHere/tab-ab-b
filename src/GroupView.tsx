@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
+import { Categories } from './Categories'
 import { GroupSettings } from './GroupSettings'
 import { useT, type Messages } from './i18n'
+import { People } from './People'
 import type { Group } from './state/model'
 
 interface Section {
@@ -13,7 +15,11 @@ interface Section {
  * The selected group's sections, in page order. Later features (people, categories, expenses,
  * payments and balances, search and summary, backup) add an entry here, before the settings.
  */
-const SECTIONS: Section[] = [{ id: 'settings', title: (t) => t.groupSettings, Component: GroupSettings }]
+const SECTIONS: Section[] = [
+  { id: 'people', title: (t) => t.people, Component: People },
+  { id: 'categories', title: (t) => t.categoryList, Component: Categories },
+  { id: 'settings', title: (t) => t.groupSettings, Component: GroupSettings },
+]
 
 export function GroupView({ group }: { group: Group }) {
   const t = useT()

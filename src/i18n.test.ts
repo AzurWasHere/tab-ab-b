@@ -1,6 +1,7 @@
 import { describe as group, expect, it } from 'vitest'
 import { describe, errorText, formatDate, MESSAGES, parseDate } from './i18n'
-import type { LogEntry } from './state/model'
+import { BUILTIN_CATEGORY_NAMES } from './state/actions'
+import type { BuiltinCategory, LogEntry } from './state/model'
 
 group('dates per language', () => {
   it('formats English month/day/year and Spanish day/month/year', () => {
@@ -72,6 +73,14 @@ group('history text', () => {
   it('shows an unknown code as itself', () => {
     expect(describe(MESSAGES.en, { code: 'future-thing', params: {} })).toBe('future-thing')
   })
+})
+
+it('keeps every translated built-in category name in the action layer list', () => {
+  for (const t of Object.values(MESSAGES)) {
+    for (const [key, name] of Object.entries(t.categories)) {
+      expect(BUILTIN_CATEGORY_NAMES[key as BuiltinCategory]).toContain(name)
+    }
+  }
 })
 
 it('adds where a person still appears to a refusal with counts', () => {

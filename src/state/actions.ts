@@ -19,6 +19,8 @@ import {
   ledgerPayments,
   personIds,
   toLedgerExpense,
+  type BuiltinCategory,
+  type Category,
   type Data,
   type ExpenseFields,
   type Group,
@@ -131,6 +133,22 @@ function checkName(name: string, others: { id: Id; name: string }[], self?: Id):
   if (!clean) return fail('missing-name')
   return others.some((o) => o.id !== self && sameName(o.name, clean)) ? fail('duplicate-name') : ok(clean)
 }
+
+/**
+ * The starting categories' names in every UI language (data, not UI text). While a category keeps
+ * its built-in key the UI may show it under any of them, so no other category may take one.
+ */
+export const BUILTIN_CATEGORY_NAMES: Record<BuiltinCategory, string[]> = {
+  food: ['Food', 'Comida'],
+  travel: ['Travel', 'Viajes'],
+  housing: ['Housing', 'Vivienda'],
+  fun: ['Fun', 'Ocio'],
+  other: ['Other', 'Otros'],
+}
+
+/** Categories as the names they clash on: a built-in one under each of its names. */
+const categoryNames = (categories: Category[]): Category[] =>
+  categories.flatMap((c) => (c.builtin ? [c.name, ...BUILTIN_CATEGORY_NAMES[c.builtin]].map((name) => ({ id: c.id, name })) : [c]))
 
 function copySplit(split: SplitData): SplitData {
   if (split.kind === 'even') return { kind: 'even', people: [...split.people] }
@@ -296,7 +314,7 @@ function changeGroup(data: Data, group: Group, action: DataAction, ctx: Context)
     case 'remove-person':
       return changePerson(group, action)
     case 'add-category': {
-      const name = checkName(action.name, group.categories)
+      const name = checkName(action.name, categoryNames(group.categories))
       if (!name.ok) return name
       const id = ctx.newId()
       return ok({
@@ -393,7 +411,7 @@ function changeCategory(group: Group, action: CategoryAction): Outcome<GroupChan
   if (category.builtin === 'other' || !other) return fail('category-locked')
   const key: Params = category.builtin ? { key: category.builtin } : {}
   if (action.type === 'rename-category') {
-    const name = checkName(action.name, group.categories, category.id)
+    const name = checkName(action.name, categoryNames(group.categories), category.id)
     if (!name.ok) return name
     return ok({
       group: { ...group, categories: put(group.categories, { id: category.id, name: name.value }) },

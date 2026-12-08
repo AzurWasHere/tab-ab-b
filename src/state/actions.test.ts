@@ -145,6 +145,19 @@ describe('categories', () => {
     expect(w.run({ type: 'rename-category', group: w.group, id: pets, name: 'groceries' })).toMatchObject({ error: 'duplicate-name' })
   })
 
+  it('counts the built-in names in every language while the category keeps its built-in key', () => {
+    const w = world()
+    for (const name of ['Comida', ' food ', 'OTROS', 'viajes']) {
+      expect(w.run({ type: 'add-category', group: w.group, name })).toMatchObject({ error: 'duplicate-name' })
+    }
+    const pets = w.id(w.run({ type: 'add-category', group: w.group, name: 'Pets' }))
+    expect(w.run({ type: 'rename-category', group: w.group, id: pets, name: 'ocio' })).toMatchObject({ error: 'duplicate-name' })
+    // A built-in category may take its own other-language name; that drops the key and frees the rest.
+    value(w.run({ type: 'rename-category', group: w.group, id: w.category('food'), name: 'Comida' }))
+    value(w.run({ type: 'add-category', group: w.group, name: 'Food' }))
+    expect(w.run({ type: 'add-category', group: w.group, name: 'comida' })).toMatchObject({ error: 'duplicate-name' })
+  })
+
   it('never renames or deletes Other', () => {
     const w = world()
     const other = w.category('other')

@@ -219,3 +219,45 @@ dialog::backdrop {
   justify-content: flex-end;
   gap: 0.5rem;
 }
+
+/* A list of named things, each with its buttons; the buttons wrap under the name on a phone. */
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+.rows li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+.rows li:first-child {
+  padding-top: 0;
+}
+.row-text {
+  display: grid;
+  gap: 0.1rem;
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.row-name {
+  color: var(--text-h);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.row-text .muted {
+  font-size: 0.9rem;
+}
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.row-error {
+  flex-basis: 100%;
+}

@@ -1,7 +1,7 @@
 import { CURRENCIES, formatAmount, type Currency, type NumberError, type NumberKind, type Result } from './domain/money'
 import { isValidDate, type IsoDate } from './domain/dates'
 import type { ActionError, Counts, DataAction } from './state/actions'
-import type { BuiltinCategory, Language, LogEntry, Theme } from './state/model'
+import type { BuiltinCategory, Category, Language, LogEntry, Theme } from './state/model'
 import { useAppState } from './state/store'
 
 /** History parameters with amounts, dates, category keys, repeats and scopes already in words. */
@@ -45,6 +45,36 @@ const en = {
   deleted: (name: string) => `Group “${name}” deleted.`,
   cancel: 'Cancel',
   delete: 'Delete',
+  save: 'Save',
+  add: 'Add',
+  people: 'People',
+  noPeople: 'No people yet. Add everyone who pays or shares.',
+  personName: 'Person’s name',
+  leftOn: (date: string) => `Left on ${date}`,
+  markLeft: 'Mark as left',
+  changeLeft: 'Change leave date',
+  clearLeft: 'Clear leave date',
+  leaveDate: 'Leave date',
+  leaveTitle: (name: string) => `When did ${name} leave?`,
+  leaveBody: 'They can still be in expenses up to that day, but not after it.',
+  renamePerson: (name: string) => `Rename ${name}`,
+  remove: 'Remove',
+  removeTitle: (name: string) => `Remove ${name}?`,
+  removeBody: 'They are taken out of the group. You can undo this.',
+  personAdded: (name: string) => `${name} added.`,
+  personRenamed: (name: string) => `Renamed to ${name}.`,
+  personLeft: (name: string, date: string) => `${name} left on ${date}.`,
+  leaveCleared: (name: string) => `Leave date of ${name} cleared.`,
+  personRemoved: (name: string) => `${name} removed.`,
+  categoryList: 'Categories',
+  categoryName: 'Category name',
+  renameCategory: (name: string) => `Rename category “${name}”`,
+  deleteCategory: (name: string) => `Delete category “${name}”?`,
+  deleteCategoryBody: (other: string) => `Its expenses move to ${other}. You can undo this.`,
+  otherLocked: (other: string) => `${other} cannot be renamed or deleted: expenses from deleted categories move here.`,
+  categoryAdded: (name: string) => `Category “${name}” added.`,
+  categoryRenamed: (name: string) => `Category renamed to “${name}”.`,
+  categoryDeleted: (name: string) => `Category “${name}” deleted.`,
   history: 'History',
   noHistory: 'No changes yet.',
   saveFailed:
@@ -191,6 +221,36 @@ const es: Messages = {
   deleted: (name) => `Grupo «${name}» eliminado.`,
   cancel: 'Cancelar',
   delete: 'Eliminar',
+  save: 'Guardar',
+  add: 'Añadir',
+  people: 'Personas',
+  noPeople: 'Todavía no hay personas. Añade a todos los que pagan o comparten.',
+  personName: 'Nombre de la persona',
+  leftOn: (date) => `Se fue el ${date}`,
+  markLeft: 'Marcar salida',
+  changeLeft: 'Cambiar fecha de salida',
+  clearLeft: 'Quitar fecha de salida',
+  leaveDate: 'Fecha de salida',
+  leaveTitle: (name) => `¿Cuándo se fue ${name}?`,
+  leaveBody: 'Puede seguir en gastos hasta ese día, pero no después.',
+  renamePerson: (name) => `Renombrar a ${name}`,
+  remove: 'Quitar',
+  removeTitle: (name) => `¿Quitar a ${name}?`,
+  removeBody: 'Sale del grupo. Puedes deshacerlo.',
+  personAdded: (name) => `Se añadió a ${name}.`,
+  personRenamed: (name) => `Ahora se llama ${name}.`,
+  personLeft: (name, date) => `${name} se fue el ${date}.`,
+  leaveCleared: (name) => `Se quitó la fecha de salida de ${name}.`,
+  personRemoved: (name) => `${name} ya no está en el grupo.`,
+  categoryList: 'Categorías',
+  categoryName: 'Nombre de la categoría',
+  renameCategory: (name) => `Renombrar la categoría «${name}»`,
+  deleteCategory: (name) => `¿Eliminar la categoría «${name}»?`,
+  deleteCategoryBody: (other) => `Sus gastos pasan a ${other}. Puedes deshacerlo.`,
+  otherLocked: (other) => `${other} no se puede renombrar ni eliminar: los gastos de las categorías eliminadas pasan aquí.`,
+  categoryAdded: (name) => `Categoría «${name}» añadida.`,
+  categoryRenamed: (name) => `Categoría renombrada a «${name}».`,
+  categoryDeleted: (name) => `Categoría «${name}» eliminada.`,
   history: 'Historial',
   noHistory: 'Todavía no hay cambios.',
   saveFailed:
@@ -338,6 +398,10 @@ export function errorText(t: Messages, refusal: { error: ActionError; counts?: C
   const text = t.errors[refusal.error] ?? refusal.error
   return refusal.counts ? `${text} ${t.usedIn(refusal.counts)}` : text
 }
+
+/** A category's name as shown: a starting one in the current language until it is renamed. */
+export const categoryName = (t: Messages, category: Category): string =>
+  category.builtin ? t.categories[category.builtin] : category.name
 
 const isCurrency = (c: unknown): c is Currency => (CURRENCIES as readonly unknown[]).includes(c)
 
