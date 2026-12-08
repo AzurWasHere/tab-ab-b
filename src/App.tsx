@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Backup } from './Backup.tsx'
 import { Balances } from './Balances.tsx'
 import { Expenses } from './Expenses.tsx'
 import { People } from './People.tsx'
@@ -11,8 +12,10 @@ function App() {
   const [loaded] = useState(() => loadTab(storage))
   const [tab, setTab] = useState(loaded.state)
   const [saveNotice, setSaveNotice] = useState<string | null>(null)
+  // Bumped when a backup replaces everything, so forms drop drafts and edits of data that is gone.
+  const [generation, setGeneration] = useState(0)
 
-  // Every change goes through here so it is saved; slice 4's backup restore replaces the whole state with it too.
+  // Every change goes through here so it is saved; backup restore replaces the whole state with it too.
   function update(next: TabState) {
     setTab(next)
     if (loaded.canSave) setSaveNotice(saveTab(storage, next))
@@ -29,10 +32,16 @@ function App() {
           {loaded.notice && <p className="notice">{loaded.notice}</p>}
           {saveNotice && <p className="notice">{saveNotice}</p>}
         </div>
-        <People tab={tab} onChange={update} />
-        <Expenses tab={tab} onChange={update} />
+        <People key={`people-${generation}`} tab={tab} onChange={update} />
+        <Expenses key={`expenses-${generation}`} tab={tab} onChange={update} />
         <Balances tab={tab} />
-        {/* Slice 4: "Save backup" / "Load backup" controls go here, calling update() with the loaded state. */}
+        <Backup
+          tab={tab}
+          onLoad={(next) => {
+            update(next)
+            setGeneration((g) => g + 1)
+          }}
+        />
       </main>
     </>
   )
