@@ -101,7 +101,7 @@ describe('parseTabData', () => {
         [
           `amount ${String(amountCents)}`,
           (d: Data) => ((d.expenses[0] as { amountCents: unknown }).amountCents = amountCents),
-          'Expense 1 ("Dinner") has an invalid amount: it must be a whole number of cents from 1 to 100000000.',
+          'Expense 1 ("Dinner") has an invalid amount: it must be from 0.01 to 1000000.00.',
         ] as [string, (d: Data) => void, string],
     ),
     ['unknown payer', (d) => (d.expenses[0].paidBy = 'z'), 'Expense 1 ("Dinner") is paid by someone who is not in the group.'],
@@ -120,6 +120,29 @@ describe('parseTabData', () => {
     const data = valid()
     data.expenses[0].amountCents = 100_000_000
     expect(parseTabData(data).ok).toBe(true)
+  })
+
+  it('reads a backup-sized list quickly', () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, name: `Person ${i}` }))
+    const people = many(30_000)
+    const expenses = people.map((p, i) => ({
+      id: `e${i}`,
+      description: 'Snack',
+      amountCents: 100,
+      paidBy: p.id,
+      sharedWith: [p.id, people[(i + 1) % people.length].id],
+    }))
+    const text = JSON.stringify({ version: 1, people, expenses })
+    const start = performance.now()
+    const result = parseTabText(text)
+    expect(performance.now() - start).toBeLessThan(2000)
+    expect(result.ok && result.value.people.length).toBe(30_000)
+
+    const late = many(30_000)
+    late.push({ id: 'last', name: ' person   29999 ' })
+    expect(errorOf({ version: 1, people: late, expenses: [] })).toBe(
+      'Person 30001 has an invalid name. There is already someone called "Person 29999".',
+    )
   })
 
   it('never throws, even on hostile input', () => {

@@ -23,8 +23,15 @@ export function normalizeName(text: string): string {
   return text.trim().replace(/\s+/g, ' ')
 }
 
-function nameKey(name: string): string {
+/** The form names are compared in: normalized, then lower-cased. */
+export function nameKey(name: string): string {
   return normalizeName(name).toLowerCase()
+}
+
+/** Random 32-hex-digit id. Unlike crypto.randomUUID, works outside secure contexts (plain http). */
+export function newId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
 // Plain code-unit order of lower-cased names: deterministic in every browser.

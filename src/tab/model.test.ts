@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compareNames, normalizeName, validateDescription, validateName } from './index.ts'
+import { compareNames, newId, normalizeName, validateDescription, validateName } from './index.ts'
 
 describe('normalizeName', () => {
   it('trims and collapses inner whitespace, keeping capitals', () => {
@@ -50,5 +50,13 @@ describe('validateDescription', () => {
       ok: false,
       error: 'Description must be 100 characters or fewer.',
     })
+  })
+})
+
+describe('newId', () => {
+  it('returns distinct 32-hex-digit ids', () => {
+    const ids = Array.from({ length: 1000 }, newId)
+    expect(ids.every((id) => /^[0-9a-f]{32}$/.test(id))).toBe(true)
+    expect(new Set(ids).size).toBe(1000)
   })
 })

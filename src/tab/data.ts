@@ -1,4 +1,5 @@
 import {
+  nameKey,
   validateDescription,
   validateName,
   type Expense,
@@ -6,7 +7,7 @@ import {
   type Result,
   type TabState,
 } from './model.ts'
-import { isValidCents, parseAmount } from './money.ts'
+import { formatCents, isValidCents, MAX_CENTS, parseAmount } from './money.ts'
 
 export type ExpenseInput = {
   description: string
@@ -91,43 +92,52 @@ function parse(data: unknown): Result<TabState> {
   if (!Array.isArray(data.people)) return fail('This Tab data has no list of people.')
   if (!Array.isArray(data.expenses)) return fail('This Tab data has no list of expenses.')
 
+  // Sets and maps keep each duplicate check O(1); a 1 MB backup holds ~30k people.
   const people: Person[] = []
+  const personIds = new Set<string>()
+  const peopleByName = new Map<string, Person>()
   for (const [i, raw] of data.people.entries()) {
     const label = `Person ${i + 1}`
     if (!isRecord(raw)) return fail(`${label} is not a valid entry.`)
     if (!isId(raw.id)) return fail(`${label} has no id.`)
-    if (people.some((p) => p.id === raw.id)) return fail(`${label} has the same id as another person.`)
+    if (personIds.has(raw.id)) return fail(`${label} has the same id as another person.`)
     if (typeof raw.name !== 'string') return fail(`${label} has no name.`)
-    const name = validateName(raw.name, people)
+    const twin = peopleByName.get(nameKey(raw.name))
+    const name = validateName(raw.name, twin ? [twin] : [])
     if (!name.ok) return fail(`${label} has an invalid name. ${name.error}`)
-    people.push({ id: raw.id, name: name.value })
+    const person = { id: raw.id, name: name.value }
+    people.push(person)
+    personIds.add(person.id)
+    peopleByName.set(nameKey(person.name), person)
   }
 
-  const personIds = new Set(people.map((p) => p.id))
   const expenses: Expense[] = []
+  const expenseIds = new Set<string>()
   for (const [i, raw] of data.expenses.entries()) {
     let label = `Expense ${i + 1}`
     if (!isRecord(raw)) return fail(`${label} is not a valid entry.`)
     if (!isId(raw.id)) return fail(`${label} has no id.`)
-    if (expenses.some((e) => e.id === raw.id)) return fail(`${label} has the same id as another expense.`)
+    if (expenseIds.has(raw.id)) return fail(`${label} has the same id as another expense.`)
     if (typeof raw.description !== 'string') return fail(`${label} has no description.`)
     const description = validateDescription(raw.description)
     if (!description.ok) return fail(`${label} has an invalid description. ${description.error}`)
     label += ` ("${description.value}")`
     if (!isValidCents(raw.amountCents)) {
-      return fail(`${label} has an invalid amount: it must be a whole number of cents from 1 to 100000000.`)
+      return fail(`${label} has an invalid amount: it must be from 0.01 to ${formatCents(MAX_CENTS)}.`)
     }
     if (!isId(raw.paidBy) || !personIds.has(raw.paidBy)) {
       return fail(`${label} is paid by someone who is not in the group.`)
     }
     if (!Array.isArray(raw.sharedWith)) return fail(`${label} has no list of people sharing it.`)
     if (raw.sharedWith.length === 0) return fail(`${label} is not shared with anyone.`)
-    const sharedWith: string[] = []
+    const seen = new Set<string>()
     for (const id of raw.sharedWith) {
       if (!isId(id) || !personIds.has(id)) return fail(`${label} is shared with someone who is not in the group.`)
-      if (sharedWith.includes(id)) return fail(`${label} lists the same person twice.`)
-      sharedWith.push(id)
+      if (seen.has(id)) return fail(`${label} lists the same person twice.`)
+      seen.add(id)
     }
+    const sharedWith = [...seen]
+    expenseIds.add(raw.id)
     expenses.push({
       id: raw.id,
       description: description.value,
