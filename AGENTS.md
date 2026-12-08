@@ -44,6 +44,8 @@ If the change cannot be seen working, say so; never imply verification that did 
 - Validate every input at the boundary where it enters the app.
 - Validation rules return `Result<T>` from `src/tab/model.ts` and never throw (`validateExpense` returns `errors`, one per field). See `docs/adr/0001-result-type-for-validation.md`.
 - Tab rules live in `src/tab/`; UI imports from `src/tab/index.ts` and does not re-implement them. See `docs/adr/0002-tab-rules-live-in-src-tab.md`.
+- App styles live in `src/index.css`; no per-component CSS files; errors use the `--error` token. See `docs/adr/0003-app-styles-live-in-index-css.md`.
+- Browser storage IO lives only in `src/storage.ts`; state changes go through `App.update`, which saves; no save in a `useEffect`. See `docs/adr/0004-browser-storage-in-src-storage-ts.md`.
 
 ## Review checklist
 
