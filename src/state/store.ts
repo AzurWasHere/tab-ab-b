@@ -278,7 +278,13 @@ export function createStore({ storage, now = () => new Date(), language = '' }: 
       const next = raw === null ? empty() : parse(raw)
       if (next) saved = next
     }
-    if (key !== DATA_KEY) settings = readSettings()
+    if (key !== DATA_KEY) {
+      // The selected group is per window: keep this window's choice unless that group is gone.
+      // The saved one, last chosen in any window, still wins on the next load.
+      const next = readSettings()
+      const own = saved.data.groups.some((g) => g.id === settings.group)
+      settings = own ? { ...next, group: settings.group } : next
+    }
     publish()
   }
 

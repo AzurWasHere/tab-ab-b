@@ -429,6 +429,24 @@ describe('sync between windows', () => {
     b.receive('other-app')
     expect(b.getState()).toBe(state)
   })
+
+  it('keeps the selected group per window unless it was deleted; the last choice wins on the next load', () => {
+    const open = windows()
+    const a = open()
+    const b = open()
+    const { g } = seed(a)
+    const beach = id(a.dispatch({ type: 'create-group', name: 'Beach', currency: 'USD' }))
+    b.dispatch({ type: 'select-group', group: g })
+    a.dispatch({ type: 'select-group', group: beach })
+    a.dispatch({ type: 'set-language', language: 'es' })
+    expect(b.getState().settings).toMatchObject({ group: g, language: 'es' })
+    expect(selectedGroup(b.getState())?.id).toBe(g)
+    expect(open().getState().settings.group).toBe(beach)
+
+    a.dispatch({ type: 'delete-group', group: g })
+    a.dispatch({ type: 'select-group', group: beach })
+    expect(b.getState().settings.group).toBe(beach)
+  })
 })
 
 describe('settings', () => {

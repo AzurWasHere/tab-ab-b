@@ -66,7 +66,7 @@ export function Header() {
             {(control) => (
               <select
                 {...control}
-                value={state.settings.language}
+                value={t.lang}
                 onChange={(e) => act({ type: 'set-language', language: e.target.value as Language })}
               >
                 {LANGUAGES.map((l) => (

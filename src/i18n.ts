@@ -1,3 +1,4 @@
+import { createContext, useContext } from 'react'
 import { CURRENCIES, formatAmount, type Currency, type NumberError, type NumberKind, type Result } from './domain/money'
 import { isUsableDate, isValidDate, type IsoDate } from './domain/dates'
 import type { ActionError, Counts, DataAction } from './state/actions'
@@ -680,8 +681,15 @@ const es: Messages = {
 
 export const MESSAGES: Record<Language, Messages> = { en, es }
 
-/** The messages for the current language. Every visible text comes from here. */
-export const useT = (): Messages => MESSAGES[useAppState().settings.language]
+/** The language the app shows when it lags the saved one: a change from another window waits for open dialogs. */
+export const ShownLanguage = createContext<Language | null>(null)
+
+/** The messages for the shown language. Every visible text comes from here. */
+export function useT(): Messages {
+  const shown = useContext(ShownLanguage)
+  const saved = useAppState().settings.language
+  return MESSAGES[shown ?? saved]
+}
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
