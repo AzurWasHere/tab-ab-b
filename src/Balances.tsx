@@ -6,12 +6,7 @@ type Props = { tab: TabState }
 export function Balances({ tab }: Props) {
   const net = balances(tab)
   const transfers = settle(net)
-  const empty =
-    tab.people.length === 0
-      ? 'Add people and expenses to see who owes what.'
-      : tab.expenses.length === 0
-        ? 'No expenses yet, so everyone is settled up.'
-        : null
+  const empty = tab.people.length === 0 ? 'Add people and expenses to see who owes what.' : null
 
   return (
     <>
