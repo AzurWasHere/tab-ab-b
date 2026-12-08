@@ -51,6 +51,13 @@ If the change cannot be seen working, say so; never imply verification that did 
 - Errors about a person or expense set `at` to an index into the list passed in (`docs/adr/0007-errors-point-at-list-index.md`).
 - Ledger functions take plain `Expense` and compute home amounts via `expenseInHome`, never stored (`docs/adr/0008-ledger-takes-plain-expense.md`).
 - `checkRemovePerson` returns its own shape with counts, the one exception to ADR 0001 (`docs/adr/0009-check-remove-person-returns-counts.md`).
+- State changes only through `dispatch(Action)`; a refusal is `{ok:false, error, at?, counts?}`, `counts` only from `remove-person` (`docs/adr/0010-state-changes-only-through-dispatch.md`).
+- Saved data references people and categories by id; engines get `Expense` via `toLedgerExpense`/`ledgerExpenses` (`docs/adr/0011-saved-data-references-by-id.md`).
+- Saved lists are sorted by id; ids come from `idMaker`, not UUIDs (`docs/adr/0012-saved-lists-sorted-by-id.md`).
+- Undo/redo saves per-entity `before`/`after` changes, not snapshots (`docs/adr/0013-undo-saves-entity-changes.md`).
+- Repeat copies are derived: id `<series>:<date>`, rebuilt by idempotent `regenerate`, with `skipped` dates (`docs/adr/0014-repeat-copies-are-derived.md`).
+- Payer errors from the action layer start with `payers-` (`docs/adr/0015-payer-errors-prefixed.md`).
+- `save-failed` keeps the change in memory (`docs/adr/0016-save-failed-keeps-change.md`).
 
 ## Review checklist
 
