@@ -18,8 +18,8 @@ export function downloadBackup(state: TabState, now = new Date()): string {
   document.body.append(link)
   link.click()
   link.remove()
-  // Revoke after the click has been handled, so the download has started.
-  setTimeout(() => URL.revokeObjectURL(url))
+  // Revoke late: iOS Safari starts blob downloads asynchronously and fails if the URL is gone (FileSaver.js waits ~40 s).
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
   return name
 }
 
