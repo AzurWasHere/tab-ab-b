@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { applyAction, regenerate, type DataAction, type Outcome, type Applied } from './actions'
-import { groupBalances, idMaker, type Data, type ExpenseFields, type Id } from './model'
+import { LISTS, groupBalances, idMaker, type Data, type ExpenseFields, type Group, type Id } from './model'
 
 const value = <T>(result: Outcome<T>): T => {
   if (!result.ok) throw new Error(`Expected ok, got ${result.error}`)
@@ -419,5 +419,91 @@ describe('ids', () => {
     ids.push(next())
     expect([...ids].sort()).toEqual(ids)
     expect(new Set(ids).size).toBe(ids.length)
+  })
+})
+
+describe('loading backups', () => {
+  /** "Trip" with a weekly series (four copies by 03-22), a payment, and a plain expense paid by two. */
+  function filled() {
+    const w = world('2026-03-22')
+    value(w.run({ type: 'add-expense', group: w.group, expense: w.expense(300), repeat: { every: 'week' } }))
+    value(w.run({ type: 'add-payment', group: w.group, payment: { from: w.bob, to: w.amy, amount: 100, date: '2026-03-02' } }))
+    const split = w.expense(900, {
+      description: 'Hotel',
+      payers: [
+        { person: w.amy, amount: 400 },
+        { person: w.bob, amount: 500 },
+      ],
+    })
+    value(w.run({ type: 'add-expense', group: w.group, expense: split }))
+    return w
+  }
+  const ids = (g: Group) => [g.id, ...LISTS.flatMap((key) => (g[key] as { id: Id }[]).map((e) => e.id))]
+
+  it('adds a group with fresh ids, keeping creation order, references and repeat copies', () => {
+    const w = filled()
+    const old = w.g()
+    const applied = value(w.run({ type: 'import-group', group: { ...old, name: 'Beach' }, mode: 'add' }))
+    const copy = applied.data.groups.find((g) => g.id === applied.value)!
+    expect(applied.log).toEqual({ code: 'import-group', params: { name: 'Beach', mode: 'add' } })
+    expect(ids(copy).filter((id) => ids(old).includes(id))).toEqual([])
+    expect(copy.people.map((p) => p.name)).toEqual(['Amy', 'Bob', 'Cat'])
+    expect(copy.categories.map((c) => c.builtin)).toEqual(['food', 'travel', 'housing', 'fun', 'other'])
+    // Same expenses in the same order; copies are `<new series>:<date>` and nothing is regenerated twice.
+    expect(copy.expenses.map((e) => [e.description, e.date, e.amount])).toEqual(old.expenses.map((e) => [e.description, e.date, e.amount]))
+    expect(copy.expenses.filter((e) => e.series).every((e) => e.id === `${copy.series[0].id}:${e.date}`)).toBe(true)
+    expect(value(groupBalances(copy))).toEqual(value(groupBalances(old)).map((s) => ({ ...s, person: { ...s.person, id: copy.people.find((p) => p.name === s.person.name)!.id } })))
+  })
+
+  it('on a name clash refuses `add`, names `keep-both` "Name (2)", "Name (3)"…, and `replace` drops the old one', () => {
+    const w = filled()
+    const old = w.g()
+    expect(w.run({ type: 'import-group', group: { ...old, name: ' TRIP ' }, mode: 'add' })).toMatchObject({ error: 'duplicate-name' })
+    value(w.run({ type: 'import-group', group: old, mode: 'keep-both' }))
+    const third = value(w.run({ type: 'import-group', group: old, mode: 'keep-both' }))
+    expect(third.log.params).toEqual({ name: 'Trip (3)', mode: 'keep-both' })
+    expect(w.data().groups.map((g) => g.name)).toEqual(['Trip', 'Trip (2)', 'Trip (3)'])
+    const replaced = value(w.run({ type: 'import-group', group: { ...old, name: 'trip (2)' }, mode: 'replace' }))
+    expect(replaced.log.params).toEqual({ name: 'trip (2)', mode: 'replace' })
+    expect(w.data().groups.map((g) => g.name)).toEqual(['Trip', 'Trip (3)', 'trip (2)'])
+  })
+
+  it('replaces all groups, ids kept', () => {
+    const w = filled()
+    const backup = w.data().groups
+    value(w.run({ type: 'create-group', name: 'House', currency: 'EUR' }))
+    const applied = value(w.run({ type: 'replace-all', groups: backup }))
+    expect(applied.log).toEqual({ code: 'replace-all', params: { groups: 1 } })
+    expect(w.data().groups).toEqual(backup)
+    expect(value(w.run({ type: 'replace-all', groups: [] })).data).toEqual({ groups: [] })
+  })
+
+  it('refuses damaged groups through the action rules, saying which group and entity, and changes nothing', () => {
+    const w = filled()
+    const g = w.g()
+    const hotel = g.expenses.findIndex((e) => e.description === 'Hotel')
+    const payers = g.expenses.map((e, i) => (i === hotel ? { ...e, payers: [{ person: w.amy, amount: 400 }] } : e))
+    const before = w.data()
+    expect(w.run({ type: 'replace-all', groups: [{ ...g, expenses: payers }] })).toMatchObject({
+      error: 'payers-sum-mismatch',
+      group: 0,
+      list: 'expenses',
+      at: hotel,
+    })
+    expect(w.run({ type: 'import-group', group: { ...g, payments: [{ ...g.payments[0], to: w.bob }] }, mode: 'keep-both' })).toMatchObject({
+      error: 'same-person',
+      list: 'payments',
+      at: 0,
+    })
+    expect(w.run({ type: 'import-group', group: { ...g, people: [...g.people, { id: 'x', name: 'amy' }] }, mode: 'keep-both' })).toMatchObject({
+      error: 'duplicate-name',
+      list: 'people',
+      at: 3,
+    })
+    expect(w.run({ type: 'replace-all', groups: [g, { ...g, name: 'Other' }] })).toMatchObject({ error: 'invalid-backup', group: 1 })
+    expect(w.run({ type: 'replace-all', groups: [g, { ...g, id: 'new', name: 'trip' }] })).toMatchObject({ error: 'duplicate-name', group: 1 })
+    expect(w.run({ type: 'import-group', group: { ...g, expenses: 'none' } as never, mode: 'add' })).toMatchObject({ error: 'invalid-backup' })
+    expect(w.run({ type: 'replace-all', groups: 'none' as never })).toMatchObject({ error: 'invalid-backup' })
+    expect(w.data()).toBe(before)
   })
 })

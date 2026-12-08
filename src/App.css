@@ -57,6 +57,29 @@
   font-weight: 600;
 }
 
+.sidebar {
+  display: grid;
+  gap: var(--gap);
+}
+/* The file picker's own button looks like the app's buttons. */
+input[type='file'] {
+  padding: 0.4rem 0.5rem;
+}
+input[type='file']::file-selector-button {
+  font: inherit;
+  color: var(--text-h);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.25rem 0.75rem;
+  margin-inline-end: 0.75rem;
+  cursor: pointer;
+}
+input[type='file']::file-selector-button:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
+}
+
 .layout {
   display: grid;
   gap: var(--gap);

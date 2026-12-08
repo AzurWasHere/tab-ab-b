@@ -400,3 +400,45 @@ describe('connect', () => {
     expect(store.tick).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('loading backups', () => {
+  it('replace-all is one undoable step in history; undo and redo survive a reload', () => {
+    const storage = new MemoryStorage()
+    const store = createStore({ storage })
+    const { g, expense } = seed(store)
+    id(store.dispatch({ type: 'add-expense', group: g, expense: expense(400) }))
+    const backup = store.getState().data
+    id(store.dispatch({ type: 'create-group', name: 'House', currency: 'EUR' }))
+    id(store.dispatch({ type: 'rename-group', group: g, name: 'Beach' }))
+    const before = store.getState().data
+    expect(store.dispatch({ type: 'replace-all', groups: backup.groups })).toEqual({ ok: true })
+    expect(store.getState().data).toEqual(backup)
+    expect(store.getState().history[0]).toMatchObject({ code: 'replace-all', params: { groups: 1 } })
+    store.dispatch({ type: 'undo' })
+    expect(store.getState().data).toEqual(before)
+    const reloaded = createStore({ storage })
+    reloaded.dispatch({ type: 'redo' })
+    expect(reloaded.getState().data).toEqual(backup)
+    reloaded.dispatch({ type: 'undo' })
+    expect(reloaded.getState().data).toEqual(before)
+  })
+
+  it.each(['replace', 'keep-both'] as const)('import-group %s is one undoable step in history', (mode) => {
+    const store = createStore({ storage: new MemoryStorage() })
+    const { g, expense } = seed(store)
+    id(store.dispatch({ type: 'add-expense', group: g, expense: expense(400) }))
+    const backup = group(store)
+    id(store.dispatch({ type: 'add-person', group: g, name: 'Cat' }))
+    const before = store.getState().data
+    const added = id(store.dispatch({ type: 'import-group', group: backup, mode }))
+    const names = store.getState().data.groups.map((x) => x.name)
+    expect(names).toEqual(mode === 'replace' ? ['Trip'] : ['Trip', 'Trip (2)'])
+    expect(store.getState().history[0]).toMatchObject({ code: 'import-group', params: { mode } })
+    expect(store.getState().data.groups.find((x) => x.id === added)!.people.map((p) => p.name)).toEqual(['Amy', 'Bob'])
+    store.dispatch({ type: 'undo' })
+    expect(store.getState().data).toEqual(before)
+    store.dispatch({ type: 'redo' })
+    expect(store.getState().data.groups.map((x) => x.name)).toEqual(names)
+    expect(store.getState().data.groups.some((x) => x.id === added)).toBe(true)
+  })
+})

@@ -76,7 +76,8 @@ const ENTITY: Record<ListKey, Check> = {
   payments: isPayment,
 }
 
-function isGroup(v: unknown): v is Group {
+/** Whether a value is a structurally valid group: types, unique ids, and references inside it. */
+export function isGroup(v: unknown): v is Group {
   if (!isObj(v) || !isId(v.id) || !isHead(v)) return false
   if (!LISTS.every((key) => listOf(v[key], ENTITY[key]) && uniqueIds(v[key]))) return false
   const g = v as unknown as Group

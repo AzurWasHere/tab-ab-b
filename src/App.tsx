@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useState } from 'react'
 import { NoticesContext, type Notices } from './act'
+import { AppBackup } from './Backup'
 import { GroupView } from './GroupView'
 import { Groups } from './Groups'
 import { Header } from './Header'
@@ -56,6 +57,7 @@ export default function App() {
       <div className="layout">
         <aside className="sidebar">
           <Groups />
+          <AppBackup />
         </aside>
         <main className="content">
           {group ? (

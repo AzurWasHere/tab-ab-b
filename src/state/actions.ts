@@ -10,9 +10,11 @@ import {
   type ExpenseError,
 } from '../domain/ledger'
 import { equal } from './changes'
+import { isGroup } from './validate'
 import {
   BUILTIN_CATEGORIES,
   BUILTIN_NAMES,
+  LISTS,
   byId,
   copyId,
   ledgerExpenses,
@@ -26,6 +28,7 @@ import {
   type Group,
   type GroupExpense,
   type Id,
+  type ListKey,
   type LogEntry,
   type PaymentFields,
   type Series,
@@ -63,6 +66,15 @@ export type DataAction =
   | { type: 'add-payment'; group: Id; payment: PaymentFields }
   | { type: 'edit-payment'; group: Id; id: Id; payment: PaymentFields }
   | { type: 'delete-payment'; group: Id; id: Id }
+  /** Replaces every group with `groups` from a full backup, ids kept. Checked like any change (`checkGroups`). */
+  | { type: 'replace-all'; groups: Group[] }
+  /**
+   * Adds one group from a backup with fresh ids. On a name clash: `add` refuses with `duplicate-name`,
+   * `replace` deletes the group with that name, `keep-both` names the new one "Name (2)", "Name (3)"…
+   */
+  | { type: 'import-group'; group: Group; mode: ImportMode }
+
+export type ImportMode = 'add' | 'replace' | 'keep-both'
 
 export type ActionError =
   | 'unknown-group'
@@ -86,6 +98,7 @@ export type ActionError =
   | 'invalid-repeat'
   | 'invalid-until'
   | 'same-person'
+  | 'invalid-backup'
   | ExpenseError
   | `payers-${SplitError}`
   | 'nothing-to-undo'
@@ -109,6 +122,12 @@ export interface Refusal {
 }
 
 export type Outcome<T> = { ok: true; value: T } | Refusal
+
+/** Where groups read from a backup break a rule: `group` is the group's index, `list` and `at` (ADR 0007) the entity in it. */
+export interface ContentRefusal extends Refusal {
+  group?: number
+  list?: ListKey
+}
 
 export interface Context {
   today: IsoDate
@@ -276,6 +295,12 @@ function change(data: Data, action: DataAction, ctx: Context): Outcome<Applied> 
       log: { code: action.type, params: { name: group.name, currency: group.currency } },
     })
   }
+  if (action.type === 'replace-all') {
+    const groups = checkGroups(action.groups)
+    if (!groups.ok) return groups
+    return ok({ data: { groups: [...groups.value].sort(byId) }, log: { code: action.type, params: { groups: groups.value.length } } })
+  }
+  if (action.type === 'import-group') return importGroup(data, action, ctx)
   const group = data.groups.find((g) => g.id === action.group)
   if (!group) return fail('unknown-group')
   if (action.type === 'delete-group') {
@@ -289,6 +314,113 @@ function change(data: Data, action: DataAction, ctx: Context): Outcome<Applied> 
     value,
     log: { code: action.type, params: { group: group.name, ...params } },
   })
+}
+
+/**
+ * Checks groups read from a backup by the rules every change follows: structure (`isGroup`), unique
+ * group ids and names, unique people and category names, and every expense, repeat and payment
+ * through `checkExpense`, `checkRepeat` and `checkPayment`. A structural problem is `invalid-backup`.
+ */
+export function checkGroups(values: unknown): { ok: true; value: Group[] } | ContentRefusal {
+  if (!Array.isArray(values)) return fail('invalid-backup')
+  for (const [i, value] of values.entries()) {
+    const result = checkGroup(value)
+    if (!result.ok) return { ...result, group: i }
+    const earlier: Group[] = values.slice(0, i)
+    if (earlier.some((g) => g.id === result.value.id)) return { ok: false, error: 'invalid-backup', group: i }
+    if (earlier.some((g) => sameName(g.name, result.value.name))) return { ok: false, error: 'duplicate-name', group: i }
+  }
+  return ok(values as Group[])
+}
+
+function checkGroup(value: unknown): { ok: true; value: Group } | ContentRefusal {
+  if (!isGroup(value)) return fail('invalid-backup')
+  const g = value
+  const refuse = (r: Refusal, list: ListKey, at: number): ContentRefusal => ({ ok: false, error: r.error, list, at })
+  for (const [i, p] of g.people.entries()) {
+    const name = checkName(p.name, g.people.slice(0, i))
+    if (!name.ok) return refuse(name, 'people', i)
+  }
+  for (const [i, c] of g.categories.entries()) {
+    const name = checkName(c.name, categoryNames(g.categories.slice(0, i)))
+    if (!name.ok) return refuse(name, 'categories', i)
+  }
+  for (const [i, e] of g.expenses.entries()) {
+    const fields = checkExpense(g, e)
+    if (!fields.ok) return refuse(fields, 'expenses', i)
+  }
+  for (const [i, s] of g.series.entries()) {
+    // As in `regenerate`: the leave rule applies to each copy's own date, not to the template's.
+    const fields = checkExpense(g, s.template, false)
+    if (!fields.ok) return refuse(fields, 'series', i)
+    const repeat = checkRepeat(s, s.template.date)
+    if (!repeat.ok) return refuse(repeat, 'series', i)
+  }
+  for (const [i, p] of g.payments.entries()) {
+    const fields = checkPayment(g, p)
+    if (!fields.ok) return refuse(fields, 'payments', i)
+  }
+  return ok(g)
+}
+
+/** `name`, or the first of "name (2)", "name (3)"… that no group in `groups` has. */
+function freeName(name: string, groups: Group[]): string {
+  let free = name
+  for (let n = 2; groups.some((g) => sameName(g.name, free)); n++) free = `${name} (${n})`
+  return free
+}
+
+/**
+ * The group with every id replaced by a fresh one, handed out in the old ids' order so each list keeps
+ * its creation order (and the alphabetical tie rule its ties). A repeat copy `<series>:<date>` follows its series.
+ */
+function withNewIds(group: Group, newId: () => Id): Group {
+  const fresh = new Map<Id, Id>()
+  const old = LISTS.flatMap((key) => (group[key] as { id: Id }[]).map((e) => e.id))
+  for (const id of [...new Set(old.filter((id) => !id.includes(':')))].sort()) fresh.set(id, newId())
+  const to = (id: Id): Id => {
+    const i = id.indexOf(':')
+    const head = i < 0 ? id : id.slice(0, i)
+    return (fresh.get(head) ?? head) + (i < 0 ? '' : id.slice(i))
+  }
+  const fields = <T extends ExpenseFields>(f: T): T => {
+    const { split } = f
+    const people = (ids: Id[]) => ids.map(to)
+    return {
+      ...f,
+      category: to(f.category),
+      payers: f.payers.map((p) => ({ ...p, person: to(p.person) })),
+      split:
+        split.kind === 'even'
+          ? { kind: 'even', people: people(split.people) }
+          : split.kind === 'receipt'
+            ? { kind: 'receipt', receipt: { ...split.receipt, lines: split.receipt.lines.map((l) => ({ ...l, sharers: people(l.sharers) })) } }
+            : { kind: split.kind, values: split.values.map((v) => ({ ...v, person: to(v.person) })) },
+    }
+  }
+  return {
+    ...group,
+    id: newId(),
+    people: group.people.map((p) => ({ ...p, id: to(p.id) })).sort(byId),
+    categories: group.categories.map((c) => ({ ...c, id: to(c.id) })).sort(byId),
+    expenses: group.expenses
+      .map((e) => ({ ...fields(e), id: to(e.id), ...(e.series !== undefined && { series: to(e.series) }) }))
+      .sort(byId),
+    series: group.series.map((s) => ({ ...s, id: to(s.id), template: fields(s.template) })).sort(byId),
+    payments: group.payments.map((p) => ({ ...p, id: to(p.id), from: to(p.from), to: to(p.to) })).sort(byId),
+  }
+}
+
+function importGroup(data: Data, action: Extract<DataAction, { type: 'import-group' }>, ctx: Context): Outcome<Applied> {
+  const checked = checkGroups([action.group])
+  if (!checked.ok) return checked
+  const name = normalizeName(checked.value[0].name)
+  const clash = data.groups.find((g) => sameName(g.name, name))
+  if (clash && action.mode === 'add') return fail('duplicate-name')
+  const rest = action.mode === 'replace' ? data.groups.filter((g) => g !== clash) : data.groups
+  const group = { ...withNewIds(checked.value[0], ctx.newId), name: freeName(name, rest) }
+  const mode: ImportMode = clash ? action.mode : 'add'
+  return ok({ data: { groups: put(rest, group) }, value: group.id, log: { code: action.type, params: { name: group.name, mode } } })
 }
 
 function changeGroup(data: Data, group: Group, action: DataAction, ctx: Context): Outcome<GroupChange> {

@@ -1,7 +1,8 @@
 import { CURRENCIES, formatAmount, type Currency, type NumberError, type NumberKind, type Result } from './domain/money'
 import { isValidDate, type IsoDate } from './domain/dates'
 import type { ActionError, Counts, DataAction } from './state/actions'
-import type { BuiltinCategory, Category, Language, LogEntry, Theme } from './state/model'
+import type { BackupError } from './state/backup'
+import type { BuiltinCategory, Category, Language, ListKey, LogEntry, Theme } from './state/model'
 import { useAppState } from './state/store'
 import type { RepeatChoice, SplitKind } from './expense-form'
 
@@ -183,6 +184,50 @@ const en = {
   paymentAdded: (from: string, to: string, x: string) => `Payment from ${from} to ${to}, ${x}, recorded.`,
   paymentSaved: (from: string, to: string, x: string) => `Payment from ${from} to ${to}, ${x}, saved.`,
   paymentDeleted: (from: string, to: string, x: string) => `Payment from ${from} to ${to}, ${x}, deleted.`,
+  backup: 'Backup',
+  backupHint: 'Everything is kept only in this browser. Save a backup file to keep it safe or to move it to another device.',
+  saveBackup: 'Save a backup of everything',
+  loadBackup: 'Load a backup',
+  saveGroupBackup: 'Save a backup of this group',
+  exportCsv: 'Export expenses as a spreadsheet (CSV)',
+  fileSaved: (file: string) => `Saved as ${file}.`,
+  replaceAllTitle: 'Replace all data?',
+  replaceAllBody: (now: number, next: number) =>
+    `You have ${plural(now, 'group', 'groups')} now; the backup has ${plural(next, 'group', 'groups')}. Everything is replaced by the backup. You can undo this.`,
+  replaceAll: 'Replace all data',
+  allReplaced: (n: number) => `All data replaced by the backup: ${plural(n, 'group', 'groups')}.`,
+  clashTitle: (name: string) => `A group named “${name}” already exists`,
+  clashBody: 'Replace it with the one in the backup, or keep both? If you keep both, the new one gets a number after its name. You can undo this.',
+  replaceGroup: 'Replace it',
+  keepBoth: 'Keep both',
+  groupLoaded: (name: string) => `Group “${name}” loaded from the backup.`,
+  backupErrors: {
+    'too-large': 'This file is too large to be a Tab backup (over 5 MB). Nothing was changed.',
+    'not-json': 'This file is not a Tab backup: it is not JSON. Nothing was changed.',
+    'not-backup': 'This file is not a Tab backup. Nothing was changed.',
+    'newer-version': 'This backup was made by a newer version of Tab, so it cannot be loaded here. Nothing was changed.',
+    'invalid-content': 'This backup is damaged. Nothing was changed.',
+  } satisfies Record<BackupError, string>,
+  inGroup: (name: string) => `group “${name}”`,
+  backupItem: {
+    people: (name: string) => `person “${name}”`,
+    categories: (name: string) => `category “${name}”`,
+    expenses: (name: string) => `expense “${name}”`,
+    series: (name: string) => `repeating expense “${name}”`,
+    payments: (n: string) => `payment ${n}`,
+  } satisfies Record<ListKey, (name: string) => string>,
+  backupProblem: (where: string, reason: string) => `This backup is damaged (${where}): ${reason} Nothing was changed.`,
+  csv: {
+    date: 'Date',
+    description: 'Description',
+    category: 'Category',
+    amount: 'Amount',
+    currency: 'Currency',
+    rate: 'Rate',
+    home: (currency: string) => `Amount in ${currency}`,
+    paidBy: 'Paid by',
+    share: (name: string, currency: string) => `Share of ${name} (${currency})`,
+  },
   history: 'History',
   noHistory: 'No changes yet.',
   saveFailed:
@@ -244,6 +289,7 @@ const en = {
     'invalid-repeat': 'Choose weekly or monthly.',
     'invalid-until': 'The end date must be a real date on or after the first date.',
     'same-person': 'The payer and the receiver must be different people.',
+    'invalid-backup': 'The content is not in the shape Tab saves.',
     'invalid-amount': 'Enter an amount above zero and at most 999,999,999.99.',
     'no-people': 'Choose at least one person.',
     'duplicate-person': 'Each person can appear only once.',
@@ -290,6 +336,9 @@ const en = {
     'add-payment': (v: V) => `Recorded a payment from ${v.from} to ${v.to}, ${v.amount} on ${v.date}, in “${v.group}”`,
     'edit-payment': (v: V) => `Changed the payment from ${v.from} to ${v.to}, ${v.amount} on ${v.date}, in “${v.group}”`,
     'delete-payment': (v: V) => `Deleted the payment from ${v.from} to ${v.to}, ${v.amount} on ${v.date}, from “${v.group}”`,
+    'replace-all': (v: V) => `Loaded a full backup with ${plural(Number(v.groups), 'group', 'groups')}, replacing all data`,
+    'import-group': (v: V) =>
+      `Loaded group “${v.name}” from a backup${v.mode === 'replace' ? ', replacing the old one' : v.mode === 'keep-both' ? ', keeping the old one too' : ''}`,
   } satisfies Record<DataAction['type'], (v: V) => string>,
 }
 
@@ -466,6 +515,50 @@ const es: Messages = {
   paymentAdded: (from, to, x) => `Pago de ${from} a ${to}, ${x}, registrado.`,
   paymentSaved: (from, to, x) => `Pago de ${from} a ${to}, ${x}, guardado.`,
   paymentDeleted: (from, to, x) => `Pago de ${from} a ${to}, ${x}, eliminado.`,
+  backup: 'Copia de seguridad',
+  backupHint: 'Todo se guarda solo en este navegador. Guarda una copia en un archivo para no perderla o para llevarla a otro dispositivo.',
+  saveBackup: 'Guardar una copia de todo',
+  loadBackup: 'Cargar una copia',
+  saveGroupBackup: 'Guardar una copia de este grupo',
+  exportCsv: 'Exportar los gastos a una hoja de cálculo (CSV)',
+  fileSaved: (file) => `Guardado como ${file}.`,
+  replaceAllTitle: '¿Reemplazar todos los datos?',
+  replaceAllBody: (now, next) =>
+    `Ahora tienes ${plural(now, 'grupo', 'grupos')}; la copia tiene ${plural(next, 'grupo', 'grupos')}. Todo se reemplaza por la copia. Puedes deshacerlo.`,
+  replaceAll: 'Reemplazar todo',
+  allReplaced: (n) => `Datos reemplazados por la copia: ${plural(n, 'grupo', 'grupos')}.`,
+  clashTitle: (name) => `Ya existe un grupo llamado «${name}»`,
+  clashBody: '¿Lo reemplazas por el de la copia o te quedas con los dos? Si te quedas con los dos, el nuevo lleva un número tras su nombre. Puedes deshacerlo.',
+  replaceGroup: 'Reemplazarlo',
+  keepBoth: 'Quedarme con los dos',
+  groupLoaded: (name) => `Grupo «${name}» cargado de la copia.`,
+  backupErrors: {
+    'too-large': 'Este archivo es demasiado grande para ser una copia de Tab (más de 5 MB). No se ha cambiado nada.',
+    'not-json': 'Este archivo no es una copia de Tab: no es JSON. No se ha cambiado nada.',
+    'not-backup': 'Este archivo no es una copia de Tab. No se ha cambiado nada.',
+    'newer-version': 'Esta copia es de una versión más nueva de Tab, así que no se puede cargar aquí. No se ha cambiado nada.',
+    'invalid-content': 'Esta copia está dañada. No se ha cambiado nada.',
+  },
+  inGroup: (name) => `grupo «${name}»`,
+  backupItem: {
+    people: (name) => `persona «${name}»`,
+    categories: (name) => `categoría «${name}»`,
+    expenses: (name) => `gasto «${name}»`,
+    series: (name) => `gasto que se repite «${name}»`,
+    payments: (n) => `pago ${n}`,
+  },
+  backupProblem: (where, reason) => `Esta copia está dañada (${where}): ${reason} No se ha cambiado nada.`,
+  csv: {
+    date: 'Fecha',
+    description: 'Descripción',
+    category: 'Categoría',
+    amount: 'Importe',
+    currency: 'Moneda',
+    rate: 'Tipo de cambio',
+    home: (currency) => `Importe en ${currency}`,
+    paidBy: 'Pagado por',
+    share: (name, currency) => `Parte de ${name} (${currency})`,
+  },
   history: 'Historial',
   noHistory: 'Todavía no hay cambios.',
   saveFailed:
@@ -524,6 +617,7 @@ const es: Messages = {
     'invalid-repeat': 'Elige cada semana o cada mes.',
     'invalid-until': 'La fecha de fin debe ser una fecha válida igual o posterior a la primera.',
     'same-person': 'Quien paga y quien recibe deben ser personas distintas.',
+    'invalid-backup': 'El contenido no tiene la forma en que Tab guarda los datos.',
     'invalid-amount': 'Escribe un importe mayor que cero y como máximo 999.999.999,99.',
     'no-people': 'Elige al menos una persona.',
     'duplicate-person': 'Cada persona solo puede aparecer una vez.',
@@ -570,6 +664,9 @@ const es: Messages = {
     'add-payment': (v) => `Se registró un pago de ${v.from} a ${v.to}, ${v.amount} el ${v.date}, en «${v.group}»`,
     'edit-payment': (v) => `Se cambió el pago de ${v.from} a ${v.to}, ${v.amount} el ${v.date}, en «${v.group}»`,
     'delete-payment': (v) => `Se eliminó el pago de ${v.from} a ${v.to}, ${v.amount} el ${v.date}, de «${v.group}»`,
+    'replace-all': (v) => `Se cargó una copia completa con ${plural(Number(v.groups), 'grupo', 'grupos')}, que reemplazó todos los datos`,
+    'import-group': (v) =>
+      `Se cargó el grupo «${v.name}» de una copia${v.mode === 'replace' ? ', que reemplazó al anterior' : v.mode === 'keep-both' ? ', conservando también el anterior' : ''}`,
   },
 }
 

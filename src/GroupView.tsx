@@ -17,7 +17,7 @@ interface Section {
 
 /**
  * The selected group's sections, in page order. Later features (people, categories, expenses,
- * payments and balances, search and summary, backup) add an entry here, before the settings.
+ * payments and balances, search and summary) add an entry here, before the settings. Backup and export live in the settings.
  */
 const SECTIONS: Section[] = [
   { id: 'people', title: (t) => t.people, Component: People },

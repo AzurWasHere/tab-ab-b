@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { useAct, useAnnounce } from './act'
+import { GroupExport } from './Backup'
 import { Dialog } from './components/Dialog'
 import { Field } from './components/Field'
 import { CURRENCIES, type Currency } from './domain/money'
@@ -90,6 +91,7 @@ export function GroupSettings({ group }: { group: Group }) {
         </Field>
         {!locked && <button type="submit">{t.changeCurrency}</button>}
       </form>
+      <GroupExport group={group} />
       <div>
         <button type="button" className="danger" onClick={() => setConfirming(true)}>
           {t.deleteGroup}
