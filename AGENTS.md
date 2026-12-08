@@ -82,6 +82,9 @@ If the change cannot be seen working, say so; never imply verification that did 
 - Dynamic list rows have a stable `key` and `data-line` on the first input; focus moves there via a `{ key }` state and an effect (`docs/adr/0038-dynamic-list-rows-focus-by-key.md`).
 - `NumberInput` takes `allowZero` where zero is valid (tax, tip); callers do not override error text (`docs/adr/0039-number-input-allow-zero.md`).
 - Extra row detail on demand uses native `<details>`/`<summary>` (`.receipt-details`) (`docs/adr/0040-row-detail-uses-native-details.md`).
+- A choice needed before a dialog's form is shown in the same `Dialog`, then replaced by the form, whose first field has `autoFocus`; never re-key the `Dialog` (`docs/adr/0041-dialog-pre-form-choice-replaced-by-form.md`).
+- Flow-specific form options (`repeatChoices`, `initialRepeat`) are switched on by props; without them the fields are hidden and `readForm` returns no repeat (`docs/adr/0042-flow-specific-form-options-by-props.md`).
+- The form uses the exported `checkRepeat` from the action layer for live checks, not its own copy of the rule (`docs/adr/0043-check-repeat-exported-for-live-form-check.md`).
 
 ## Review checklist
 
