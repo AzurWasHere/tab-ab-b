@@ -13,3 +13,7 @@ An error about a whole group of inputs is a `.field-error` paragraph with `role=
 ## Consequences
 
 Keyboard and screen-reader users land on the first problem. Reason for rejecting alternatives not recorded.
+
+## Amendment: linking errors to controls
+
+Issue #3 review. A group error is linked to its controls through `linked` / `invalidBy` in `src/ExpenseForm.tsx`. `NumberInput.describedBy` is how a field joins a group error.

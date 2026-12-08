@@ -13,3 +13,7 @@ Check backup content with exported `checkGroups` in `src/state/actions.ts`, the 
 ## Consequences
 
 One rule set for live and imported data. Rejected: a separate validator in the backup module.
+
+## Amendment: checkGroups rebuilds groups
+
+Issue #3 review. `checkGroups` returns groups rebuilt from checked values only, never the input objects. An action stores nothing straight from a file.
