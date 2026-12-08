@@ -71,6 +71,12 @@ If the change cannot be seen working, say so; never imply verification that did 
 - Row buttons use `aria-describedby` to the row's name; refused row actions show as `.field-error.row-error` with `role="alert"` (`docs/adr/0027-row-buttons-describe-by-name.md`).
 - The UI shows a category name only through `categoryName(t, category)` (`docs/adr/0028-category-name-uses-category-name.md`).
 - Built-in category names in every language are data in `BUILTIN_CATEGORY_NAMES`, checked by `i18n.test.ts` (`docs/adr/0029-builtin-category-names-are-data.md`).
+- Expense-form logic is the pure `src/expense-form.ts`: typed-text state, `readForm`, validation via `checkExpense` (`docs/adr/0030-expense-form-logic-is-pure.md`).
+- Form errors are keyed by location via `errorKey` and recomputed live after the first save attempt (`docs/adr/0031-form-errors-keyed-by-location.md`).
+- Group-level errors are `.field-error` with `role="alert"`, `tabIndex=-1`, `data-error`; a failed save focuses the first `[aria-invalid=true], [data-error]` (`docs/adr/0032-group-errors-are-focusable-alerts.md`).
+- Per-person inputs: blank means not in it; labelled by name in a `fieldset` with a `legend` (`docs/adr/0033-per-person-inputs-blank-means-out.md`).
+- Show saved numbers as editable text with `formatNumber`, the inverse of `parseNumber` (`docs/adr/0034-format-number-inverts-parse-number.md`).
+- Checkboxes and radios use the `.check` label class (`docs/adr/0035-checks-and-radios-use-check-class.md`).
 
 ## Review checklist
 
