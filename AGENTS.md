@@ -58,6 +58,13 @@ If the change cannot be seen working, say so; never imply verification that did 
 - Repeat copies are derived: id `<series>:<date>`, rebuilt by idempotent `regenerate`, with `skipped` dates (`docs/adr/0014-repeat-copies-are-derived.md`).
 - Payer errors from the action layer start with `payers-` (`docs/adr/0015-payer-errors-prefixed.md`).
 - `save-failed` keeps the change in memory (`docs/adr/0016-save-failed-keeps-change.md`).
+- All UI text lives in typed `en`/`es` in `src/i18n.ts`; the error map is `satisfies Record<ActionError,string>` (`docs/adr/0017-all-ui-text-in-i18n.md`).
+- UI changes use `useAct()`, not `dispatch`, so `save-failed` is always shown (`docs/adr/0018-ui-changes-use-act.md`).
+- Form fields use `Field` with a render prop; refusals are stored as codes and translated at render (`docs/adr/0019-form-fields-use-field.md`).
+- Number and date inputs are controlled text plus a parse result `onChange(text, parsed)` (`docs/adr/0020-number-date-inputs-text-plus-parse.md`).
+- Group sections are entries in `SECTIONS` in `src/GroupView.tsx` (`docs/adr/0021-group-sections-in-sections.md`).
+- Theme tokens are `light-dark()` with `color-scheme` and `data-theme` on `<html>` (`docs/adr/0022-theme-uses-light-dark.md`).
+- Delete confirmations use `Dialog` with the safe button first and `fallbackFocus` (`docs/adr/0023-delete-confirm-uses-dialog.md`).
 
 ## Review checklist
 
