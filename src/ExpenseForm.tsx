@@ -124,10 +124,12 @@ export function ExpenseForm({ people, expense, onSave, onCancel }: Props) {
         aria-describedby={errors.sharedWith ? `${fieldIds.sharedWith}-error` : undefined}
       >
         <legend>Shared between</legend>
-        {people.map((p) => (
+        {people.map((p, i) => (
           <label key={p.id} className="check">
             <input
               type="checkbox"
+              // Focus lands here on a sharer error, and not every screen reader reads a fieldset's description.
+              aria-describedby={i === 0 && errors.sharedWith ? `${fieldIds.sharedWith}-error` : undefined}
               checked={isTicked(p.id)}
               onChange={(e) => setTicked({ ...ticked, [p.id]: e.target.checked })}
             />

@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { canRemovePerson, validateName, type Person, type TabState } from './tab/index.ts'
+import { canRemovePerson, newId, validateName, type Person, type TabState } from './tab/index.ts'
 
 type Props = { tab: TabState; onChange: (next: TabState) => void }
 
@@ -20,7 +20,7 @@ export function People({ tab, onChange }: Props) {
       inputRef.current?.focus()
       return
     }
-    onChange({ ...tab, people: [...tab.people, { id: crypto.randomUUID(), name: result.value }] })
+    onChange({ ...tab, people: [...tab.people, { id: newId(), name: result.value }] })
     setName('')
     setError(null)
   }

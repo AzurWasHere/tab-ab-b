@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { ExpenseForm } from './ExpenseForm.tsx'
-import { formatCents, type Expense, type TabState } from './tab/index.ts'
+import { formatCents, newId, type Expense, type TabState } from './tab/index.ts'
 
 type Props = { tab: TabState; onChange: (next: TabState) => void }
 
@@ -24,7 +24,7 @@ export function Expenses({ tab, onChange }: Props) {
       })
       finishEdit(editing.id)
     } else {
-      onChange({ ...tab, expenses: [...tab.expenses, { ...value, id: crypto.randomUUID() }] })
+      onChange({ ...tab, expenses: [...tab.expenses, { ...value, id: newId() }] })
     }
   }
 
