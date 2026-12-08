@@ -22,8 +22,10 @@ import { isSaved, toSettings } from './validate'
 
 export const DATA_KEY = 'tab:data'
 export const SETTINGS_KEY = 'tab:settings'
-/** Where unreadable saved data is kept instead of being overwritten. */
+/** Unreadable saved data is kept under `<BACKUP_KEY>:<ms since epoch>`, never overwriting an earlier kept copy. */
 export const BACKUP_KEY = 'tab:data:backup'
+/** Points at the latest kept copy until the user dismisses the notice: JSON `{key, time}`, or empty. */
+export const RECOVERED_KEY = 'tab:data:recovered'
 export const UNDO_LIMIT = 50
 export const HISTORY_LIMIT = 500
 
@@ -34,6 +36,8 @@ export type Action =
   | { type: 'set-language'; language: Language }
   | { type: 'set-theme'; theme: Theme }
   | { type: 'select-group'; group: Id | null }
+  /** Hides the `recovered` notice. The kept copy itself stays in storage. */
+  | { type: 'dismiss-recovered' }
 
 /**
  * `value` is the id of what an add or create made (a series id for a repeating expense).
@@ -49,6 +53,17 @@ export interface AppState {
   /** What undo would revert and redo would repeat, for labels; absent when there is nothing. */
   undo?: LogEntry
   redo?: LogEntry
+  /**
+   * Set when saved data could not be read at load and the app started empty: the raw text, kept
+   * under `key` in storage at `time` (ms since epoch). Stays across reloads until `dismiss-recovered`.
+   */
+  recovered?: Recovered
+}
+
+export interface Recovered {
+  key: string
+  time: number
+  text: string
 }
 
 export interface Store {
@@ -92,24 +107,60 @@ export function createStore({ storage, now = () => new Date(), language = '' }: 
       return defaults
     }
   }
+  const readRecovered = (): Recovered | undefined => {
+    try {
+      const v: unknown = JSON.parse(storage.getItem(RECOVERED_KEY) || 'null')
+      if (typeof v !== 'object' || v === null) return undefined
+      const { key, time } = v as Record<string, unknown>
+      const text = typeof key === 'string' ? storage.getItem(key) : null
+      return text !== null && typeof time === 'number' ? { key: key as string, time, text } : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  // While true, the unreadable text could not be copied and still sits under DATA_KEY: never overwrite it.
+  let hold = false
+  let recovered = readRecovered()
   const readSaved = (): Saved => {
     const raw = storage.getItem(DATA_KEY)
     if (raw === null) return empty()
     const saved = parse(raw)
     if (saved) return saved
-    try {
-      storage.setItem(BACKUP_KEY, raw)
-    } catch {
-      // shortcut: if even the backup cannot be written, the next save overwrites the raw text; upgrade if this is ever seen.
+    const time = now().getTime()
+    let key = `${BACKUP_KEY}:${time}`
+    for (let n = 2; storage.getItem(key) !== null; n++) key = `${BACKUP_KEY}:${time}-${n}`
+    if (!write(key, raw, false)) {
+      hold = true
+      recovered = { key: DATA_KEY, time, text: raw }
+      return empty()
     }
+    recovered = { key, time, text: raw }
+    // Once the notice is saved, clear DATA_KEY so the next load does not keep a second copy.
+    if (write(RECOVERED_KEY, { key, time })) write(DATA_KEY, empty())
     return empty()
   }
 
+  const write = (key: string, value: unknown, json = true): boolean => {
+    try {
+      storage.setItem(key, json ? JSON.stringify(value) : (value as string))
+      return true
+    } catch {
+      return false
+    }
+  }
   let saved = readSaved()
   let settings = readSettings()
   const view = (): AppState => {
     const label = (step?: Step): LogEntry | undefined => step && { code: step.code, params: step.params }
-    return { data: saved.data, settings, history: saved.history, undo: label(saved.undo.at(-1)), redo: label(saved.redo.at(-1)) }
+    return {
+      data: saved.data,
+      settings,
+      history: saved.history,
+      undo: label(saved.undo.at(-1)),
+      redo: label(saved.redo.at(-1)),
+      ...(recovered ? { recovered } : {}),
+    }
   }
   let state = view()
 
@@ -117,18 +168,29 @@ export function createStore({ storage, now = () => new Date(), language = '' }: 
     state = view()
     for (const listener of listeners) listener()
   }
-  const write = (key: string, value: unknown): boolean => {
-    try {
-      storage.setItem(key, JSON.stringify(value))
-      return true
-    } catch {
-      return false
+  /**
+   * Saves the current data first: when storage is full, drops the oldest redo steps, then the oldest
+   * undo steps, then halves the history, retrying each time. In-memory state follows what was saved.
+   */
+  const save = (): boolean => {
+    if (hold) return false
+    let next = saved
+    while (!write(DATA_KEY, next)) {
+      if (next.redo.length) next = { ...next, redo: next.redo.slice(1) }
+      else if (next.undo.length) next = { ...next, undo: next.undo.slice(1) }
+      else if (next.history.length) next = { ...next, history: next.history.slice(0, Math.floor(next.history.length / 2)) }
+      else return false
     }
+    if (next !== saved) {
+      saved = next
+      publish()
+    }
+    return true
   }
   const commit = (next: Saved): boolean => {
     saved = next
     publish()
-    return write(DATA_KEY, saved)
+    return save()
   }
   const done = (written: boolean, value?: Id): DispatchResult => (written ? { ok: true, value } : fail('save-failed'))
   const logged = (entry: LogEntry): HistoryEntry[] =>
@@ -179,6 +241,12 @@ export function createStore({ storage, now = () => new Date(), language = '' }: 
       case 'undo':
       case 'redo':
         return travel(action.type)
+      case 'dismiss-recovered': {
+        recovered = undefined
+        hold = false
+        publish()
+        return done(write(RECOVERED_KEY, '', false))
+      }
     }
     tick()
     const result = applyAction(saved.data, action, { today: day(), newId })
@@ -199,6 +267,11 @@ export function createStore({ storage, now = () => new Date(), language = '' }: 
   }
 
   function receive(key: string | null) {
+    if (key === RECOVERED_KEY) {
+      recovered = readRecovered()
+      publish()
+      return
+    }
     if (key !== null && key !== DATA_KEY && key !== SETTINGS_KEY) return
     if (key !== SETTINGS_KEY) {
       const raw = storage.getItem(DATA_KEY)

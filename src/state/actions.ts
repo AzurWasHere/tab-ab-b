@@ -1,5 +1,5 @@
 import { CURRENCIES, fail, isAmount, ok, type Currency, type Result } from '../domain/money'
-import { addDays, isValidDate, repeatDates, type IsoDate } from '../domain/dates'
+import { addDays, isUsableDate, repeatDates, type IsoDate } from '../domain/dates'
 import { normalizeName, sameName } from '../domain/names'
 import { checkPayers, type SplitError } from '../domain/shares'
 import {
@@ -190,7 +190,7 @@ function copySplit(split: SplitData): SplitData {
 export function checkExpense(group: Group, input: ExpenseFields, leaveRule = true): Outcome<ExpenseFields> {
   const description = input.description.trim()
   if (!description) return fail('missing-description')
-  if (!isValidDate(input.date)) return fail('invalid-date')
+  if (!isUsableDate(input.date)) return fail('invalid-date')
   if (!group.categories.some((c) => c.id === input.category)) return fail('unknown-category')
   if (!isCurrency(input.currency)) return fail('invalid-currency')
   if (!isAmount(input.amount)) return fail('invalid-amount')
@@ -229,7 +229,7 @@ export function checkExpense(group: Group, input: ExpenseFields, leaveRule = tru
 export function checkRepeat(repeat: RepeatFields, start: IsoDate): Outcome<RepeatFields> {
   if (repeat.every !== 'week' && repeat.every !== 'month') return fail('invalid-repeat')
   if (repeat.until === undefined) return ok({ every: repeat.every })
-  if (!isValidDate(repeat.until) || repeat.until < start) return fail('invalid-until')
+  if (!isUsableDate(repeat.until) || repeat.until < start) return fail('invalid-until')
   return ok({ every: repeat.every, until: repeat.until })
 }
 
@@ -238,7 +238,7 @@ function checkPayment(group: Group, p: PaymentFields): Outcome<PaymentFields> {
   if (!known.has(p.from) || !known.has(p.to)) return fail('unknown-person')
   if (p.from === p.to) return fail('same-person')
   if (!isAmount(p.amount)) return fail('invalid-amount')
-  if (!isValidDate(p.date)) return fail('invalid-date')
+  if (!isUsableDate(p.date)) return fail('invalid-date')
   return ok({ from: p.from, to: p.to, amount: p.amount, date: p.date })
 }
 
@@ -255,15 +255,37 @@ const skip = (group: Group, series: Series, date: IsoDate): Group => ({
   series: put(group.series, { ...series, skipped: [...series.skipped, date].sort() }),
 })
 
-/** Ends a series the day before `date` and deletes its copies from `date` on; drops it if nothing is left. */
-function endSeries(group: Group, series: Series, date: IsoDate): Group {
+/** The occurrence date of a copy of `series` edited alone (a plain expense with id `<series>:<date>`), else undefined. */
+function detachedDate(e: GroupExpense, series: Series): IsoDate | undefined {
+  const prefix = `${series.id}:`
+  return e.series === undefined && e.id.startsWith(prefix) ? e.id.slice(prefix.length) : undefined
+}
+
+/**
+ * Ends a series the day before `date` and deletes its copies from `date` on; drops it if nothing is
+ * left. With `detached`, copies edited alone from `date` on are deleted too (delete "this and later").
+ */
+function endSeries(group: Group, series: Series, date: IsoDate, detached = false): Group {
   const until = addDays(date, -1)
   const rest = group.series.filter((s) => s.id !== series.id)
+  const later = (e: GroupExpense) => {
+    const d = e.series === series.id ? e.date : detached ? detachedDate(e, series) : undefined
+    return d !== undefined && d >= date
+  }
   return {
     ...group,
-    expenses: group.expenses.filter((e) => !(e.series === series.id && e.date >= date)),
+    expenses: group.expenses.filter((e) => !later(e)),
     series: until < series.template.date ? rest : put(rest, { ...series, until }),
   }
+}
+
+/**
+ * Dates from `date` on that a series continuing `series` must not re-create: its skipped dates and
+ * the dates of copies edited alone, which stay as they are.
+ */
+function carriedSkips(group: Group, series: Series, date: IsoDate): IsoDate[] {
+  const detached = group.expenses.map((e) => detachedDate(e, series)).filter((d) => d !== undefined)
+  return [...new Set([...series.skipped, ...detached])].filter((d) => d >= date).sort()
 }
 
 /** Applies one change after validating it, then brings repeat copies up to `ctx.today`. Never throws for bad input. */
@@ -340,6 +362,7 @@ function checkGroup(value: unknown): { ok: true; value: Group } | ContentRefusal
   for (const [i, p] of g.people.entries()) {
     const name = checkName(p.name, g.people.slice(0, i))
     if (!name.ok) return refuse(name, 'people', i)
+    if (p.left !== undefined && !isUsableDate(p.left)) return refuse(fail('invalid-date'), 'people', i)
   }
   for (const [i, c] of g.categories.entries()) {
     const name = checkName(c.name, categoryNames(g.categories.slice(0, i)))
@@ -516,6 +539,7 @@ function changePerson(group: Group, action: PersonAction): Outcome<GroupChange> 
       return ok({ group: { ...group, people: put(group.people, { ...person, name: name.value }) }, params: { from: person.name, to: name.value } })
     }
     case 'set-left': {
+      if (!isUsableDate(action.date)) return fail('invalid-date')
       const allowed = checkLeaveDate(person, action.date, ledgerExpenses(group))
       if (!allowed.ok) return allowed
       return ok({ group: { ...group, people: put(group.people, { ...person, left: action.date }) }, params: { ...params, date: action.date } })
@@ -573,7 +597,7 @@ function changeExpense(group: Group, action: ExpenseAction, ctx: Context): Outco
   const scope: Params = series && action.scope ? { scope: action.scope } : {}
   if (action.type === 'delete-expense') {
     const params = { ...expenseParams(old), ...scope }
-    if (series && action.scope === 'this-and-later') return ok({ group: endSeries(group, series, old.date), params })
+    if (series && action.scope === 'this-and-later') return ok({ group: endSeries(group, series, old.date, true), params })
     const g = series ? skip(group, series, old.date) : group
     return ok({ group: { ...g, expenses: g.expenses.filter((e) => e.id !== old.id) }, params })
   }
@@ -589,8 +613,9 @@ function changeExpense(group: Group, action: ExpenseAction, ctx: Context): Outco
   if (!repeat.ok) return repeat
   const ended = endSeries(group, series, old.date)
   const id = ctx.newId()
+  const skipped = carriedSkips(group, series, old.date)
   return ok({
-    group: { ...ended, series: put(ended.series, { id, template: fields.value, ...repeat.value, skipped: [] }) },
+    group: { ...ended, series: put(ended.series, { id, template: fields.value, ...repeat.value, skipped }) },
     value: id,
     params,
   })

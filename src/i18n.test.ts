@@ -29,6 +29,14 @@ group('dates per language', () => {
     expect(parseDate('29/02/2025', 'es')).toEqual({ ok: false, error: 'invalid-date' })
     expect(parseDate('29/02/2024', 'es')).toEqual({ ok: true, value: '2024-02-29' })
   })
+
+  it('accepts only years 1900 to 2100', () => {
+    expect(parseDate('1/5/0226', 'en')).toEqual({ ok: false, error: 'invalid-date' })
+    expect(parseDate('31/12/1899', 'es')).toEqual({ ok: false, error: 'invalid-date' })
+    expect(parseDate('1/1/2101', 'en')).toEqual({ ok: false, error: 'invalid-date' })
+    expect(parseDate('1/1/1900', 'en')).toEqual({ ok: true, value: '1900-01-01' })
+    expect(parseDate('31/12/2100', 'es')).toEqual({ ok: true, value: '2100-12-31' })
+  })
 })
 
 const g = { group: 'Trip' }

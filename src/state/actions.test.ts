@@ -379,6 +379,62 @@ describe('repeating expenses', () => {
     expect(w.g().expenses).toEqual([])
   })
 
+  it('edits this and later without duplicating copies edited alone or reviving deleted ones', () => {
+    const w = world('2026-03-31')
+    const old = w.id(w.run({ type: 'add-expense', group: w.group, expense: w.expense(300), repeat: { every: 'week' } }))
+    value(w.run({ type: 'edit-expense', group: w.group, id: `${old}:2026-03-15`, expense: w.expense(150, { date: '2026-03-15' }), scope: 'this' }))
+    value(w.run({ type: 'delete-expense', group: w.group, id: `${old}:2026-03-22`, scope: 'this' }))
+    const next = w.id(
+      w.run({
+        type: 'edit-expense',
+        group: w.group,
+        id: `${old}:2026-03-08`,
+        expense: w.expense(200, { date: '2026-03-08' }),
+        scope: 'this-and-later',
+      }),
+    )
+    expect(w.g().expenses.map((e) => [e.date, e.amount]).sort()).toEqual([
+      ['2026-03-01', 300],
+      ['2026-03-08', 200],
+      ['2026-03-15', 150],
+      ['2026-03-29', 200],
+    ])
+    expect(w.g().series.find((s) => s.id === next)!.skipped).toEqual(['2026-03-15', '2026-03-22'])
+    expect(regenerate(w.data(), '2026-03-31')).toBe(w.data())
+  })
+
+  it('deletes this and later including later copies edited alone, keeping earlier ones', () => {
+    const w = world('2026-03-31')
+    const old = w.id(w.run({ type: 'add-expense', group: w.group, expense: w.expense(300), repeat: { every: 'week' } }))
+    value(w.run({ type: 'edit-expense', group: w.group, id: `${old}:2026-03-08`, expense: w.expense(80, { date: '2026-03-08' }), scope: 'this' }))
+    value(w.run({ type: 'edit-expense', group: w.group, id: `${old}:2026-03-22`, expense: w.expense(150, { date: '2026-03-23' }), scope: 'this' }))
+    value(w.run({ type: 'add-expense', group: w.group, expense: w.expense(999, { date: '2026-03-25' }) }))
+    value(w.run({ type: 'delete-expense', group: w.group, id: `${old}:2026-03-15`, scope: 'this-and-later' }))
+    expect(w.g().expenses.map((e) => [e.date, e.amount])).toEqual([
+      ['2026-03-01', 300],
+      ['2026-03-08', 80],
+      ['2026-03-25', 999],
+    ])
+  })
+
+  it('refuses dates with a year outside 1900–2100', () => {
+    const w = world('2026-03-31')
+    expect(w.run({ type: 'add-expense', group: w.group, expense: w.expense(300, { date: '0226-01-05' }), repeat: { every: 'week' } })).toMatchObject({
+      error: 'invalid-date',
+    })
+    expect(w.run({ type: 'add-expense', group: w.group, expense: w.expense(300, { date: '2101-01-01' }) })).toMatchObject({ error: 'invalid-date' })
+    value(w.run({ type: 'add-expense', group: w.group, expense: w.expense(300, { date: '1900-01-01' }) }))
+    expect(
+      w.run({ type: 'add-expense', group: w.group, expense: w.expense(300), repeat: { every: 'week', until: '2101-01-01' } }),
+    ).toMatchObject({ error: 'invalid-until' })
+    const payment = { from: w.bob, to: w.amy, amount: 100, date: '1899-12-31' }
+    expect(w.run({ type: 'add-payment', group: w.group, payment })).toMatchObject({ error: 'invalid-date' })
+    expect(w.run({ type: 'set-left', group: w.group, id: w.cat, date: '2200-01-01' })).toMatchObject({ error: 'invalid-date' })
+    const g = w.g()
+    const imported = { ...g, name: 'Old', people: g.people.map((p, i) => (i === 2 ? { ...p, left: '0226-01-05' } : p)) }
+    expect(w.run({ type: 'import-group', group: imported, mode: 'add' })).toMatchObject({ error: 'invalid-date', list: 'people', at: 2 })
+  })
+
   it('removes copies whose series is gone and rebuilds changed ones from the template', () => {
     const w = world('2026-03-08')
     value(w.run({ type: 'add-expense', group: w.group, expense: w.expense(300), repeat: { every: 'week' } }))

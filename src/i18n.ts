@@ -1,5 +1,5 @@
 import { CURRENCIES, formatAmount, type Currency, type NumberError, type NumberKind, type Result } from './domain/money'
-import { isValidDate, type IsoDate } from './domain/dates'
+import { isUsableDate, isValidDate, type IsoDate } from './domain/dates'
 import type { ActionError, Counts, DataAction } from './state/actions'
 import type { BackupError } from './state/backup'
 import type { BuiltinCategory, Category, Language, ListKey, LogEntry, Theme } from './state/model'
@@ -705,7 +705,7 @@ export function parseDate(text: string, lang: Language): Result<IsoDate, DateErr
   const [a, b] = [Number(match[1]), Number(match[2])]
   const [m, d] = lang === 'es' ? [b, a] : [a, b]
   const iso = `${match[3]}-${pad(m)}-${pad(d)}`
-  return isValidDate(iso) ? { ok: true, value: iso } : { ok: false, error: 'invalid-date' }
+  return isUsableDate(iso) ? { ok: true, value: iso } : { ok: false, error: 'invalid-date' }
 }
 
 /** A moment (ms since the epoch) as local date and time in the language's order. */

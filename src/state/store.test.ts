@@ -3,6 +3,7 @@ import {
   BACKUP_KEY,
   DATA_KEY,
   HISTORY_LIMIT,
+  RECOVERED_KEY,
   SETTINGS_KEY,
   UNDO_LIMIT,
   connect,
@@ -16,12 +17,18 @@ import type { ExpenseFields, Group } from './model'
 class MemoryStorage {
   items = new Map<string, string>()
   full = false
+  /** Total characters allowed across all keys, like the browser's quota. */
+  limit = Infinity
   getItem(key: string) {
     return this.items.get(key) ?? null
   }
   setItem(key: string, value: string) {
-    if (this.full) throw new Error('QuotaExceededError')
+    const others = [...this.items].reduce((n, [k, v]) => (k === key ? n : n + k.length + v.length), 0)
+    if (this.full || others + key.length + value.length > this.limit) throw new Error('QuotaExceededError')
     this.items.set(key, value)
+  }
+  size() {
+    return [...this.items].reduce((n, [k, v]) => n + k.length + v.length, 0)
   }
 }
 
@@ -98,15 +105,85 @@ describe('saving', () => {
         return storage.getItem(DATA_KEY)!.replace(/"people":\[\{[^\]]*\]/, '"people":[]')
       })(),
     ],
-  ])('starts empty from %s and keeps the raw text as a backup', (_, raw) => {
+  ])('starts empty from %s, keeps the raw text under a new key and says so', (_, raw) => {
     const storage = new MemoryStorage()
+    const time = clock('2026-03-10')
+    const at = time.now().getTime()
     storage.items.set(DATA_KEY, raw)
-    const store = createStore({ storage })
+    const store = createStore({ storage, now: time.now })
     expect(store.getState().data.groups).toEqual([])
-    expect(storage.getItem(BACKUP_KEY)).toBe(raw)
-    expect(storage.getItem(DATA_KEY)).toBe(raw)
+    const key = `${BACKUP_KEY}:${at}`
+    expect(store.getState().recovered).toEqual({ key, time: at, text: raw })
+    expect(storage.getItem(key)).toBe(raw)
     id(store.dispatch({ type: 'create-group', name: 'New', currency: 'EUR' }))
-    expect(storage.getItem(BACKUP_KEY)).toBe(raw)
+    expect(storage.getItem(key)).toBe(raw)
+  })
+
+  it('keeps the notice across reloads until dismissed, without making more copies', () => {
+    const storage = new MemoryStorage()
+    const time = clock('2026-03-10')
+    const at = time.now().getTime()
+    const key = `${BACKUP_KEY}:${at}`
+    storage.items.set(DATA_KEY, 'broken')
+    createStore({ storage, now: time.now })
+    const kept = () => [...storage.items.keys()].filter((k) => k.startsWith(`${BACKUP_KEY}:`))
+    const reloaded = createStore({ storage, now: time.now })
+    expect(reloaded.getState().recovered).toEqual({ key, time: at, text: 'broken' })
+    expect(kept()).toEqual([key])
+    expect(reloaded.dispatch({ type: 'dismiss-recovered' })).toEqual({ ok: true })
+    expect(reloaded.getState().recovered).toBeUndefined()
+    expect(reloaded.getState().history).toEqual([])
+    expect(createStore({ storage, now: time.now }).getState()).not.toHaveProperty('recovered')
+    expect(storage.getItem(key)).toBe('broken')
+
+    // Another bad load in the same millisecond never overwrites the earlier copy.
+    storage.items.set(DATA_KEY, 'broken again')
+    expect(createStore({ storage, now: time.now }).getState().recovered).toMatchObject({ key: `${key}-2`, text: 'broken again' })
+    expect(storage.getItem(key)).toBe('broken')
+  })
+
+  it('when the copy cannot be written, keeps the raw text in place and refuses to save over it until dismissed', () => {
+    const storage = new MemoryStorage()
+    storage.items.set(DATA_KEY, 'broken')
+    storage.full = true
+    const store = createStore({ storage })
+    expect(store.getState().recovered).toMatchObject({ key: DATA_KEY, text: 'broken' })
+    storage.full = false
+    expect(store.dispatch({ type: 'create-group', name: 'New', currency: 'EUR' })).toEqual({ ok: false, error: 'save-failed' })
+    expect(storage.getItem(DATA_KEY)).toBe('broken')
+    store.dispatch({ type: 'dismiss-recovered' })
+    id(store.dispatch({ type: 'add-person', group: group(store).id, name: 'Amy' }))
+    expect(group(createStore({ storage })).people.map((p) => p.name)).toEqual(['Amy'])
+  })
+
+  it('drops the oldest redo, then undo steps, then history to fit the quota, saving the data first', () => {
+    const storage = new MemoryStorage()
+    const store = createStore({ storage })
+    const g = id(store.dispatch({ type: 'create-group', name: 'Trip', currency: 'USD' }))
+    for (let i = 0; i < 20; i++) id(store.dispatch({ type: 'add-person', group: g, name: `Person ${i} ${'x'.repeat(200)}` }))
+    store.dispatch({ type: 'undo' })
+    store.dispatch({ type: 'undo' })
+    storage.limit = storage.size() - 2000
+    // Deleting the group keeps it whole in the undo step; with less room than before, older steps must go.
+    expect(store.dispatch({ type: 'delete-group', group: g })).toEqual({ ok: true })
+    const state = store.getState()
+    expect(state.data.groups).toEqual([])
+    expect(state.undo).toMatchObject({ code: 'delete-group' })
+    expect(state.redo).toBeUndefined()
+    const saved = JSON.parse(storage.getItem(DATA_KEY)!)
+    expect(saved.undo.length).toBeLessThan(20)
+    expect(saved.undo[0].code).toBe('add-person')
+    expect(saved.undo.at(-1).code).toBe('delete-group')
+    expect(saved.redo).toEqual([])
+    expect(createStore({ storage }).getState()).toEqual(state)
+    expect(store.dispatch({ type: 'undo' })).toEqual({ ok: true })
+    expect(group(store).people).toHaveLength(18)
+    expect(JSON.parse(storage.getItem(DATA_KEY)!).data.groups[0].people).toHaveLength(18)
+
+    // When even the data alone does not fit: save-failed, change kept in memory.
+    storage.limit = storage.size()
+    expect(store.dispatch({ type: 'rename-group', group: g, name: 'y'.repeat(100_000) })).toEqual({ ok: false, error: 'save-failed' })
+    expect(group(store).name).toBe('y'.repeat(100_000))
   })
 
   it('reports a failed write and keeps the change in memory', () => {
@@ -329,6 +406,17 @@ describe('sync between windows', () => {
     expect(group(b).people).toHaveLength(2)
     id(b.dispatch({ type: 'add-person', group: g, name: 'Cat' }))
     expect(group(a).people).toHaveLength(3)
+  })
+
+  it('syncs dismissing the recovered notice', () => {
+    const storage = new MemoryStorage()
+    storage.items.set(DATA_KEY, 'broken')
+    const a = createStore({ storage })
+    const b = createStore({ storage })
+    expect(b.getState().recovered).toBeDefined()
+    a.dispatch({ type: 'dismiss-recovered' })
+    b.receive(RECOVERED_KEY)
+    expect(b.getState().recovered).toBeUndefined()
   })
 
   it('syncs settings and ignores unrelated keys', () => {

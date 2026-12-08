@@ -21,6 +21,17 @@ export function isValidDate(text: string): boolean {
   return m >= 1 && m <= 12 && d >= 1 && d <= daysInMonth(y, m)
 }
 
+/** Years accepted in dates the user types or imports, so a typo like year 0226 cannot spawn thousands of repeat copies. */
+export const MIN_YEAR = 1900
+export const MAX_YEAR = 2100
+
+/** A real calendar date (`isValidDate`) with a year from MIN_YEAR to MAX_YEAR. */
+export function isUsableDate(text: string): boolean {
+  if (!isValidDate(text)) return false
+  const year = Number(text.slice(0, 4))
+  return year >= MIN_YEAR && year <= MAX_YEAR
+}
+
 /** Negative, zero or positive, like a sort comparator. `YYYY-MM-DD` strings sort as text. */
 export const compareDates = (a: IsoDate, b: IsoDate): number => (a < b ? -1 : a > b ? 1 : 0)
 
