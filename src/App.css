@@ -261,3 +261,98 @@ dialog::backdrop {
 .row-error {
   flex-basis: 100%;
 }
+
+/* A one-line row of fields (amount and currency); they stack on a phone. */
+.form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-start;
+}
+.form-row > .field {
+  flex: 1 1 8rem;
+}
+
+fieldset {
+  margin: 0;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.75rem var(--gap) var(--gap);
+}
+legend {
+  color: var(--text-h);
+  font-weight: 600;
+  font-size: 0.95rem;
+  padding-inline: 0.25rem;
+}
+/* Radio choices side by side, wrapping on a phone. */
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+}
+
+/* A checkbox or radio with its label; full control height so it is easy to tap. */
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--control-height);
+  color: var(--text-h);
+  cursor: pointer;
+}
+.check input {
+  width: 1.25rem;
+  height: 1.25rem;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  flex: none;
+  accent-color: var(--accent-strong);
+}
+
+/* Each person in the expense form, with their share's preview beside the control. */
+.people {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.people li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+}
+.people li > .check {
+  flex: 1 1 auto;
+}
+.people li > .field {
+  flex: 1 1 8rem;
+}
+.people .field-error {
+  flex-basis: 100%;
+}
+.share {
+  color: var(--text-h);
+  font-variant-numeric: tabular-nums;
+  min-height: var(--control-height);
+  display: inline-flex;
+  align-items: center;
+}
+
+/* An expense row: description with its amount on one line. */
+.row-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 0.75rem;
+}
+.row-amount {
+  color: var(--text-h);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

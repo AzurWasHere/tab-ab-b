@@ -60,6 +60,20 @@ export function parseNumber(text: string, kind: NumberKind, locale: Locale): Res
 
 const LOCALE_TAG: Record<Locale, string> = { en: 'en-US', es: 'es-ES' }
 
+/**
+ * The inverse of `parseNumber`: a positive integer in the kind's unit as text the user could type,
+ * e.g. 123456 cents as `1,234.56` (en) or `1.234,56` (es). Amounts keep two decimals; other kinds drop trailing zeros.
+ */
+export function formatNumber(value: number, kind: NumberKind, locale: Locale): string {
+  const decimals = DECIMALS[kind]
+  const scale = 10 ** decimals
+  // Integer maths, so a rate like 1.000001 never picks up floating-point noise.
+  const whole = new Intl.NumberFormat(LOCALE_TAG[locale], { useGrouping: 'always' }).format(Math.floor(value / scale))
+  const fraction = decimals === 0 ? '' : String(value % scale).padStart(decimals, '0')
+  const shown = kind === 'amount' ? fraction : fraction.replace(/0+$/, '')
+  return shown ? `${whole}${locale === 'es' ? ',' : '.'}${shown}` : whole
+}
+
 /** Formats cents with the currency, e.g. `$1,234.56` (en) or `1.234,56 €` (es). */
 export function formatAmount(cents: Cents, currency: Currency, locale: Locale): string {
   // Two decimals forced: ICU shows some listed currencies (COP) without cents.

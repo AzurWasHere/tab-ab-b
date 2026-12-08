@@ -3,6 +3,7 @@ import { isValidDate, type IsoDate } from './domain/dates'
 import type { ActionError, Counts, DataAction } from './state/actions'
 import type { BuiltinCategory, Category, Language, LogEntry, Theme } from './state/model'
 import { useAppState } from './state/store'
+import type { SplitKind } from './expense-form'
 
 /** History parameters with amounts, dates, category keys, repeats and scopes already in words. */
 type V = Record<string, string>
@@ -75,6 +76,42 @@ const en = {
   categoryAdded: (name: string) => `Category “${name}” added.`,
   categoryRenamed: (name: string) => `Category renamed to “${name}”.`,
   categoryDeleted: (name: string) => `Category “${name}” deleted.`,
+  expenses: 'Expenses',
+  addExpense: 'Add expense',
+  editExpense: 'Edit expense',
+  edit: 'Edit',
+  noExpenses: 'No expenses yet.',
+  needPeople: 'Add people first: every expense needs someone who paid and someone who shares it.',
+  description: 'Description',
+  date: 'Date',
+  category: 'Category',
+  amount: 'Amount',
+  currency: 'Currency',
+  rateLabel: (from: string, to: string) => `1 ${from} = ? ${to}`,
+  inHome: (amount: string) => `In the home currency: ${amount}`,
+  leftBefore: (names: string) => `Not listed, as they left before this date: ${names}.`,
+  paidBy: 'Paid by',
+  whoPaid: 'Who paid',
+  severalPayers: 'Several people paid',
+  howToShare: 'How to share',
+  splits: { even: 'Evenly', exact: 'Exact amounts', percent: 'Percentages', parts: 'Parts' } satisfies Record<SplitKind, string>,
+  sharesLegend: {
+    even: 'Who shares',
+    exact: 'Amount for each person',
+    percent: 'Percentage for each person',
+    parts: 'Parts for each person',
+  } satisfies Record<SplitKind, string>,
+  blankHint: 'Leave blank for anyone not in it.',
+  leftToAssign: (x: string) => `Left to assign: ${x}`,
+  overBy: (x: string) => `Too much by ${x}`,
+  allAssigned: 'All assigned.',
+  paidByList: (list: string) => `Paid by ${list}`,
+  sharesList: (list: string) => `Shares: ${list}`,
+  deleteExpense: (d: string) => `Delete expense “${d}”?`,
+  deleteExpenseBody: 'You can undo this.',
+  expenseAdded: (d: string) => `Expense “${d}” added.`,
+  expenseSaved: (d: string) => `Expense “${d}” saved.`,
+  expenseDeleted: (d: string) => `Expense “${d}” deleted.`,
   history: 'History',
   noHistory: 'No changes yet.',
   saveFailed:
@@ -251,6 +288,42 @@ const es: Messages = {
   categoryAdded: (name) => `Categoría «${name}» añadida.`,
   categoryRenamed: (name) => `Categoría renombrada a «${name}».`,
   categoryDeleted: (name) => `Categoría «${name}» eliminada.`,
+  expenses: 'Gastos',
+  addExpense: 'Añadir gasto',
+  editExpense: 'Editar gasto',
+  edit: 'Editar',
+  noExpenses: 'Todavía no hay gastos.',
+  needPeople: 'Primero añade personas: cada gasto necesita alguien que pague y alguien que lo comparta.',
+  description: 'Descripción',
+  date: 'Fecha',
+  category: 'Categoría',
+  amount: 'Importe',
+  currency: 'Moneda',
+  rateLabel: (from, to) => `1 ${from} = ? ${to}`,
+  inHome: (amount) => `En la moneda principal: ${amount}`,
+  leftBefore: (names) => `No aparecen porque se fueron antes de esta fecha: ${names}.`,
+  paidBy: 'Pagado por',
+  whoPaid: 'Quién pagó',
+  severalPayers: 'Pagaron varias personas',
+  howToShare: 'Cómo se reparte',
+  splits: { even: 'A partes iguales', exact: 'Importes exactos', percent: 'Porcentajes', parts: 'Partes' },
+  sharesLegend: {
+    even: 'Quién comparte',
+    exact: 'Importe de cada persona',
+    percent: 'Porcentaje de cada persona',
+    parts: 'Partes de cada persona',
+  },
+  blankHint: 'Deja en blanco a quien no participe.',
+  leftToAssign: (x) => `Falta por asignar: ${x}`,
+  overBy: (x) => `Sobra: ${x}`,
+  allAssigned: 'Todo asignado.',
+  paidByList: (list) => `Pagado por ${list}`,
+  sharesList: (list) => `Reparto: ${list}`,
+  deleteExpense: (d) => `¿Eliminar el gasto «${d}»?`,
+  deleteExpenseBody: 'Puedes deshacerlo.',
+  expenseAdded: (d) => `Gasto «${d}» añadido.`,
+  expenseSaved: (d) => `Gasto «${d}» guardado.`,
+  expenseDeleted: (d) => `Gasto «${d}» eliminado.`,
   history: 'Historial',
   noHistory: 'Todavía no hay cambios.',
   saveFailed:
@@ -370,6 +443,10 @@ export function formatDate(date: IsoDate, lang: Language): string {
   const [y, m, d] = date.split('-')
   return lang === 'es' ? `${d}/${m}/${y}` : `${m}/${d}/${y}`
 }
+
+/** Hundredths of a percent as a percentage in the language, e.g. 3334 as `33.34%` (en) or `33,34 %` (es). */
+export const formatPercent = (hundredths: number, lang: Language): string =>
+  new Intl.NumberFormat(lang === 'es' ? 'es-ES' : 'en-US', { style: 'percent', maximumFractionDigits: 2 }).format(hundredths / 100_00)
 
 /** Text typed in the language's order (en month/day/year, es day/month/year; `/`, `-` or `.` between) as an IsoDate. */
 export function parseDate(text: string, lang: Language): Result<IsoDate, DateError> {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CURRENCIES, MAX_AMOUNT, formatAmount, parseNumber, type Locale, type NumberKind } from './money'
+import { CURRENCIES, MAX_AMOUNT, formatAmount, formatNumber, parseNumber, type Locale, type NumberKind } from './money'
 
 const parse = (text: string, locale: Locale = 'en', kind: NumberKind = 'amount') => parseNumber(text, kind, locale)
 
@@ -109,5 +109,22 @@ describe('CURRENCIES', () => {
       expect(formatAmount(123456, currency, 'en')).toContain('1,234.56')
       expect(formatAmount(123456, currency, 'es')).toContain('1.234,56')
     }
+  })
+})
+
+describe('formatNumber', () => {
+  it.each([
+    [123456, 'amount', 'en', '1,234.56'],
+    [123456, 'amount', 'es', '1.234,56'],
+    [1000, 'amount', 'en', '10.00'],
+    [1_085_000, 'rate', 'en', '1.085'],
+    [1_000_001, 'rate', 'es', '1,000001'],
+    [3334, 'percent', 'es', '33,34'],
+    [100_00, 'percent', 'en', '100'],
+    [3, 'parts', 'en', '3'],
+    [MAX_AMOUNT, 'amount', 'es', '999.999.999,99'],
+  ] as const)('%i %s in %s is %s, and parses back', (value, kind, locale, text) => {
+    expect(formatNumber(value, kind, locale)).toBe(text)
+    expect(parseNumber(text, kind, locale)).toEqual({ ok: true, value })
   })
 })
