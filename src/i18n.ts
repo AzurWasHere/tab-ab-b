@@ -1,0 +1,360 @@
+import { CURRENCIES, formatAmount, type Currency, type NumberError, type NumberKind, type Result } from './domain/money'
+import { isValidDate, type IsoDate } from './domain/dates'
+import type { ActionError, Counts, DataAction } from './state/actions'
+import type { BuiltinCategory, Language, LogEntry, Theme } from './state/model'
+import { useAppState } from './state/store'
+
+/** History parameters with amounts, dates, category keys, repeats and scopes already in words. */
+type V = Record<string, string>
+type DateError = 'empty' | 'invalid-date'
+
+const DECIMALS: Record<NumberKind, number> = { amount: 2, rate: 6, percent: 2, parts: 0 }
+const plural = (n: number, one: string, other: string) => `${n} ${n === 1 ? one : other}`
+
+const en = {
+  lang: 'en' as Language,
+  appName: 'Tab',
+  tagline: 'Shared money in groups, kept in this browser.',
+  settings: 'Settings',
+  language: 'Language',
+  theme: 'Theme',
+  themes: { system: 'Device', light: 'Light', dark: 'Dark' } satisfies Record<Theme, string>,
+  undo: 'Undo',
+  redo: 'Redo',
+  undoWhat: (what: string) => `Undo: ${what}`,
+  redoWhat: (what: string) => `Redo: ${what}`,
+  undone: (what: string) => `Undid: ${what}`,
+  redone: (what: string) => `Redid: ${what}`,
+  groups: 'Groups',
+  newGroup: 'New group',
+  name: 'Name',
+  homeCurrency: 'Home currency',
+  createGroup: 'Create group',
+  created: (name: string) => `Group “${name}” created.`,
+  noGroups: 'No groups yet',
+  noGroupsHint: 'Create a group for a trip, a shared house or anything you pay for together.',
+  groupSettings: 'Group settings',
+  groupName: 'Group name',
+  rename: 'Rename',
+  renamed: (name: string) => `Group renamed to “${name}”.`,
+  changeCurrency: 'Change currency',
+  currencyChanged: (currency: string) => `Home currency changed to ${currency}.`,
+  deleteGroup: 'Delete group',
+  deleteTitle: (name: string) => `Delete “${name}”?`,
+  deleteBody: 'Its people, categories, expenses and payments are deleted too. You can undo this.',
+  deleted: (name: string) => `Group “${name}” deleted.`,
+  cancel: 'Cancel',
+  delete: 'Delete',
+  history: 'History',
+  noHistory: 'No changes yet.',
+  saveFailed:
+    'Your last change was not saved: this browser’s storage is full or blocked. It is still on screen, but it will be lost when you reload or close the page.',
+  dismiss: 'Dismiss',
+  dateHint: 'mm/dd/yyyy',
+  categories: { food: 'Food', travel: 'Travel', housing: 'Housing', fun: 'Fun', other: 'Other' } satisfies Record<
+    BuiltinCategory,
+    string
+  >,
+  every: { week: 'weekly', month: 'monthly' } as Record<string, string>,
+  scope: { this: 'just this one', 'this-and-later': 'this one and later ones' } as Record<string, string>,
+  usedIn: (c: Counts) =>
+    'It appears in: ' +
+    [
+      c.expenses && plural(c.expenses, 'expense', 'expenses'),
+      c.payments && plural(c.payments, 'payment', 'payments'),
+      c.series && plural(c.series, 'repeating expense', 'repeating expenses'),
+    ]
+      .filter(Boolean)
+      .join(', ') +
+    '.',
+  dateError: { empty: 'Enter a date.', 'invalid-date': 'Enter a real date as mm/dd/yyyy.' } satisfies Record<DateError, string>,
+  numberError: (code: NumberError, kind: NumberKind): string => {
+    switch (code) {
+      case 'empty':
+        return 'Enter a number.'
+      case 'invalid':
+        return 'Enter a number like 1,234.56.'
+      case 'zero':
+        return 'Enter a number above zero.'
+      case 'negative':
+        return 'Negative numbers are not allowed.'
+      case 'too-many-decimals':
+        return DECIMALS[kind] === 0 ? 'Enter a whole number.' : `Use at most ${DECIMALS[kind]} decimals.`
+      case 'too-large':
+        return kind === 'percent' ? 'Enter at most 100.' : 'That number is too large.'
+    }
+  },
+  errors: {
+    'unknown-group': 'That group no longer exists.',
+    'unknown-person': 'That person is no longer in the group.',
+    'unknown-category': 'That category no longer exists.',
+    'unknown-expense': 'That expense no longer exists.',
+    'unknown-payment': 'That payment no longer exists.',
+    'missing-name': 'Enter a name.',
+    'duplicate-name': 'That name is already used (capitals and extra spaces do not count).',
+    'invalid-currency': 'Choose a currency from the list.',
+    'currency-locked': 'The home currency can be changed only while the group has no expenses or payments.',
+    'invalid-date': 'Enter a real date.',
+    'in-later-expense': 'This person is in an expense dated after that day.',
+    'in-expenses': 'This person is in expenses, so they cannot be removed.',
+    'in-payments': 'This person is in payments, so they cannot be removed.',
+    'in-series': 'This person is in a repeating expense, so they cannot be removed.',
+    'category-locked': 'The category Other cannot be renamed or deleted.',
+    'missing-description': 'Enter a description.',
+    'person-left': 'Someone in this expense had left the group before its date.',
+    'missing-scope': 'Choose whether the change is for just this one or for later ones too.',
+    'invalid-repeat': 'Choose weekly or monthly.',
+    'invalid-until': 'The end date must be a real date on or after the first date.',
+    'same-person': 'The payer and the receiver must be different people.',
+    'invalid-amount': 'Enter an amount above zero and at most 999,999,999.99.',
+    'no-people': 'Choose at least one person.',
+    'duplicate-person': 'Each person can appear only once.',
+    'invalid-value':
+      'Check the values: percentages above 0 and at most 100 with up to two decimals, parts whole numbers of 1 or more.',
+    'sum-mismatch': 'The shares must add up exactly: amounts to the total, percentages to 100.',
+    'no-lines': 'Add at least one receipt line.',
+    'invalid-price': 'Each receipt line needs a price above zero.',
+    'invalid-tax': 'Tax must be zero or a valid amount.',
+    'invalid-tip': 'Tip must be zero or a valid amount.',
+    'too-large': 'That amount is too large.',
+    'invalid-rate': 'Enter a rate above zero with up to six decimals.',
+    'amount-mismatch': 'The amount does not match the receipt total.',
+    'missing-rate': 'Enter the exchange rate for this currency.',
+    'payers-invalid-amount': 'Each amount paid must be a valid amount.',
+    'payers-no-people': 'Choose at least one person who paid.',
+    'payers-duplicate-person': 'Each person can pay only once in an expense.',
+    'payers-invalid-value': 'Check the amounts paid.',
+    'payers-sum-mismatch': 'The amounts paid must add up exactly to the expense amount.',
+    'nothing-to-undo': 'Nothing to undo.',
+    'nothing-to-redo': 'Nothing to redo.',
+    'invalid-setting': 'That setting is not available.',
+    'save-failed': 'Your last change was not saved.',
+  } satisfies Record<ActionError, string>,
+  log: {
+    'create-group': (v: V) => `Created group “${v.name}” (${v.currency})`,
+    'rename-group': (v: V) => `Renamed group “${v.from}” to “${v.to}”`,
+    'set-group-currency': (v: V) => `Changed the home currency of “${v.group}” from ${v.from} to ${v.to}`,
+    'delete-group': (v: V) => `Deleted group “${v.name}”`,
+    'add-person': (v: V) => `Added ${v.name} to “${v.group}”`,
+    'rename-person': (v: V) => `Renamed ${v.from} to ${v.to} in “${v.group}”`,
+    'set-left': (v: V) => `Marked ${v.name} as left on ${v.date} in “${v.group}”`,
+    'clear-left': (v: V) => `Cleared the leave date of ${v.name} in “${v.group}”`,
+    'remove-person': (v: V) => `Removed ${v.name} from “${v.group}”`,
+    'add-category': (v: V) => `Added category “${v.name}” to “${v.group}”`,
+    'rename-category': (v: V) => `Renamed category “${v.from}” to “${v.to}” in “${v.group}”`,
+    'delete-category': (v: V) => `Deleted category “${v.name}” from “${v.group}”`,
+    'add-expense': (v: V) =>
+      `Added expense “${v.description}”, ${v.amount} on ${v.date}${v.every ? `, repeating ${v.every}` : ''}, in “${v.group}”`,
+    'edit-expense': (v: V) =>
+      `Changed expense “${v.description}”, ${v.amount} on ${v.date}${v.scope ? ` (${v.scope})` : ''}, in “${v.group}”`,
+    'delete-expense': (v: V) =>
+      `Deleted expense “${v.description}”, ${v.amount} on ${v.date}${v.scope ? ` (${v.scope})` : ''}, from “${v.group}”`,
+    'add-payment': (v: V) => `Recorded a payment from ${v.from} to ${v.to}, ${v.amount} on ${v.date}, in “${v.group}”`,
+    'edit-payment': (v: V) => `Changed the payment from ${v.from} to ${v.to}, ${v.amount} on ${v.date}, in “${v.group}”`,
+    'delete-payment': (v: V) => `Deleted the payment from ${v.from} to ${v.to}, ${v.amount} on ${v.date}, from “${v.group}”`,
+  } satisfies Record<DataAction['type'], (v: V) => string>,
+}
+
+export type Messages = typeof en
+
+const es: Messages = {
+  lang: 'es',
+  appName: 'Tab',
+  tagline: 'Dinero compartido en grupos, guardado en este navegador.',
+  settings: 'Ajustes',
+  language: 'Idioma',
+  theme: 'Tema',
+  themes: { system: 'Dispositivo', light: 'Claro', dark: 'Oscuro' },
+  undo: 'Deshacer',
+  redo: 'Rehacer',
+  undoWhat: (what) => `Deshacer: ${what}`,
+  redoWhat: (what) => `Rehacer: ${what}`,
+  undone: (what) => `Se deshizo: ${what}`,
+  redone: (what) => `Se rehízo: ${what}`,
+  groups: 'Grupos',
+  newGroup: 'Nuevo grupo',
+  name: 'Nombre',
+  homeCurrency: 'Moneda principal',
+  createGroup: 'Crear grupo',
+  created: (name) => `Grupo «${name}» creado.`,
+  noGroups: 'Todavía no hay grupos',
+  noGroupsHint: 'Crea un grupo para un viaje, una casa compartida o cualquier cosa que paguéis juntos.',
+  groupSettings: 'Ajustes del grupo',
+  groupName: 'Nombre del grupo',
+  rename: 'Renombrar',
+  renamed: (name) => `Grupo renombrado a «${name}».`,
+  changeCurrency: 'Cambiar moneda',
+  currencyChanged: (currency) => `Moneda principal cambiada a ${currency}.`,
+  deleteGroup: 'Eliminar grupo',
+  deleteTitle: (name) => `¿Eliminar «${name}»?`,
+  deleteBody: 'También se eliminan sus personas, categorías, gastos y pagos. Puedes deshacerlo.',
+  deleted: (name) => `Grupo «${name}» eliminado.`,
+  cancel: 'Cancelar',
+  delete: 'Eliminar',
+  history: 'Historial',
+  noHistory: 'Todavía no hay cambios.',
+  saveFailed:
+    'Tu último cambio no se ha guardado: el almacenamiento de este navegador está lleno o bloqueado. Sigue en pantalla, pero se perderá al recargar o cerrar la página.',
+  dismiss: 'Cerrar',
+  dateHint: 'dd/mm/aaaa',
+  categories: { food: 'Comida', travel: 'Viajes', housing: 'Vivienda', fun: 'Ocio', other: 'Otros' },
+  every: { week: 'cada semana', month: 'cada mes' },
+  scope: { this: 'solo este', 'this-and-later': 'este y los siguientes' },
+  usedIn: (c) =>
+    'Aparece en: ' +
+    [
+      c.expenses && plural(c.expenses, 'gasto', 'gastos'),
+      c.payments && plural(c.payments, 'pago', 'pagos'),
+      c.series && plural(c.series, 'gasto que se repite', 'gastos que se repiten'),
+    ]
+      .filter(Boolean)
+      .join(', ') +
+    '.',
+  dateError: { empty: 'Escribe una fecha.', 'invalid-date': 'Escribe una fecha válida como dd/mm/aaaa.' },
+  numberError: (code, kind) => {
+    switch (code) {
+      case 'empty':
+        return 'Escribe un número.'
+      case 'invalid':
+        return 'Escribe un número como 1.234,56.'
+      case 'zero':
+        return 'Escribe un número mayor que cero.'
+      case 'negative':
+        return 'No se admiten números negativos.'
+      case 'too-many-decimals':
+        return DECIMALS[kind] === 0 ? 'Escribe un número entero.' : `Usa como máximo ${DECIMALS[kind]} decimales.`
+      case 'too-large':
+        return kind === 'percent' ? 'Escribe como máximo 100.' : 'Ese número es demasiado grande.'
+    }
+  },
+  errors: {
+    'unknown-group': 'Ese grupo ya no existe.',
+    'unknown-person': 'Esa persona ya no está en el grupo.',
+    'unknown-category': 'Esa categoría ya no existe.',
+    'unknown-expense': 'Ese gasto ya no existe.',
+    'unknown-payment': 'Ese pago ya no existe.',
+    'missing-name': 'Escribe un nombre.',
+    'duplicate-name': 'Ese nombre ya está en uso (no cuentan las mayúsculas ni los espacios de más).',
+    'invalid-currency': 'Elige una moneda de la lista.',
+    'currency-locked': 'La moneda principal solo se puede cambiar mientras el grupo no tenga gastos ni pagos.',
+    'invalid-date': 'Escribe una fecha válida.',
+    'in-later-expense': 'Esta persona está en un gasto con fecha posterior a ese día.',
+    'in-expenses': 'Esta persona está en gastos, así que no se puede quitar.',
+    'in-payments': 'Esta persona está en pagos, así que no se puede quitar.',
+    'in-series': 'Esta persona está en un gasto que se repite, así que no se puede quitar.',
+    'category-locked': 'La categoría Otros no se puede renombrar ni eliminar.',
+    'missing-description': 'Escribe una descripción.',
+    'person-left': 'Alguien de este gasto ya había dejado el grupo antes de su fecha.',
+    'missing-scope': 'Elige si el cambio es solo para este o también para los siguientes.',
+    'invalid-repeat': 'Elige cada semana o cada mes.',
+    'invalid-until': 'La fecha de fin debe ser una fecha válida igual o posterior a la primera.',
+    'same-person': 'Quien paga y quien recibe deben ser personas distintas.',
+    'invalid-amount': 'Escribe un importe mayor que cero y como máximo 999.999.999,99.',
+    'no-people': 'Elige al menos una persona.',
+    'duplicate-person': 'Cada persona solo puede aparecer una vez.',
+    'invalid-value':
+      'Revisa los valores: porcentajes mayores que 0 y como máximo 100 con hasta dos decimales, partes en números enteros de 1 o más.',
+    'sum-mismatch': 'Las partes deben sumar exactamente: los importes, el total; los porcentajes, 100.',
+    'no-lines': 'Añade al menos una línea al recibo.',
+    'invalid-price': 'Cada línea del recibo necesita un precio mayor que cero.',
+    'invalid-tax': 'El impuesto debe ser cero o un importe válido.',
+    'invalid-tip': 'La propina debe ser cero o un importe válido.',
+    'too-large': 'Ese importe es demasiado grande.',
+    'invalid-rate': 'Escribe un tipo de cambio mayor que cero con hasta seis decimales.',
+    'amount-mismatch': 'El importe no coincide con el total del recibo.',
+    'missing-rate': 'Escribe el tipo de cambio de esta moneda.',
+    'payers-invalid-amount': 'Cada importe pagado debe ser un importe válido.',
+    'payers-no-people': 'Elige al menos una persona que haya pagado.',
+    'payers-duplicate-person': 'Cada persona solo puede pagar una vez en un gasto.',
+    'payers-invalid-value': 'Revisa los importes pagados.',
+    'payers-sum-mismatch': 'Los importes pagados deben sumar exactamente el importe del gasto.',
+    'nothing-to-undo': 'No hay nada que deshacer.',
+    'nothing-to-redo': 'No hay nada que rehacer.',
+    'invalid-setting': 'Ese ajuste no está disponible.',
+    'save-failed': 'Tu último cambio no se ha guardado.',
+  },
+  log: {
+    'create-group': (v) => `Se creó el grupo «${v.name}» (${v.currency})`,
+    'rename-group': (v) => `Se renombró el grupo «${v.from}» a «${v.to}»`,
+    'set-group-currency': (v) => `Se cambió la moneda principal de «${v.group}» de ${v.from} a ${v.to}`,
+    'delete-group': (v) => `Se eliminó el grupo «${v.name}»`,
+    'add-person': (v) => `Se añadió a ${v.name} en «${v.group}»`,
+    'rename-person': (v) => `Se renombró a ${v.from} como ${v.to} en «${v.group}»`,
+    'set-left': (v) => `Se marcó que ${v.name} se fue el ${v.date} en «${v.group}»`,
+    'clear-left': (v) => `Se quitó la fecha de salida de ${v.name} en «${v.group}»`,
+    'remove-person': (v) => `Se quitó a ${v.name} de «${v.group}»`,
+    'add-category': (v) => `Se añadió la categoría «${v.name}» en «${v.group}»`,
+    'rename-category': (v) => `Se renombró la categoría «${v.from}» a «${v.to}» en «${v.group}»`,
+    'delete-category': (v) => `Se eliminó la categoría «${v.name}» de «${v.group}»`,
+    'add-expense': (v) =>
+      `Se añadió el gasto «${v.description}», ${v.amount} el ${v.date}${v.every ? `, se repite ${v.every}` : ''}, en «${v.group}»`,
+    'edit-expense': (v) =>
+      `Se cambió el gasto «${v.description}», ${v.amount} el ${v.date}${v.scope ? ` (${v.scope})` : ''}, en «${v.group}»`,
+    'delete-expense': (v) =>
+      `Se eliminó el gasto «${v.description}», ${v.amount} el ${v.date}${v.scope ? ` (${v.scope})` : ''}, de «${v.group}»`,
+    'add-payment': (v) => `Se registró un pago de ${v.from} a ${v.to}, ${v.amount} el ${v.date}, en «${v.group}»`,
+    'edit-payment': (v) => `Se cambió el pago de ${v.from} a ${v.to}, ${v.amount} el ${v.date}, en «${v.group}»`,
+    'delete-payment': (v) => `Se eliminó el pago de ${v.from} a ${v.to}, ${v.amount} el ${v.date}, de «${v.group}»`,
+  },
+}
+
+export const MESSAGES: Record<Language, Messages> = { en, es }
+
+/** The messages for the current language. Every visible text comes from here. */
+export const useT = (): Messages => MESSAGES[useAppState().settings.language]
+
+const pad = (n: number) => String(n).padStart(2, '0')
+
+/** `2026-12-07` as `12/07/2026` (en) or `07/12/2026` (es). */
+export function formatDate(date: IsoDate, lang: Language): string {
+  const [y, m, d] = date.split('-')
+  return lang === 'es' ? `${d}/${m}/${y}` : `${m}/${d}/${y}`
+}
+
+/** Text typed in the language's order (en month/day/year, es day/month/year; `/`, `-` or `.` between) as an IsoDate. */
+export function parseDate(text: string, lang: Language): Result<IsoDate, DateError> {
+  const s = text.trim()
+  if (!s) return { ok: false, error: 'empty' }
+  const match = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(s)
+  if (!match) return { ok: false, error: 'invalid-date' }
+  const [a, b] = [Number(match[1]), Number(match[2])]
+  const [m, d] = lang === 'es' ? [b, a] : [a, b]
+  const iso = `${match[3]}-${pad(m)}-${pad(d)}`
+  return isValidDate(iso) ? { ok: true, value: iso } : { ok: false, error: 'invalid-date' }
+}
+
+/** A moment (ms since the epoch) as local date and time in the language's order. */
+export const formatTime = (time: number, lang: Language): string =>
+  new Intl.DateTimeFormat(lang === 'es' ? 'es-ES' : 'en-US', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(time)
+
+/** A refusal's message, with where a person still appears when the refusal has counts. */
+export function errorText(t: Messages, refusal: { error: ActionError; counts?: Counts }): string {
+  const text = t.errors[refusal.error] ?? refusal.error
+  return refusal.counts ? `${text} ${t.usedIn(refusal.counts)}` : text
+}
+
+const isCurrency = (c: unknown): c is Currency => (CURRENCIES as readonly unknown[]).includes(c)
+
+/** A history entry (or undo/redo label) in words. Unknown codes, from a newer version, show as the code. */
+export function describe(t: Messages, { code, params }: LogEntry): string {
+  if (code === 'undo' || code === 'redo') {
+    const inner = describe(t, { code: String(params.action), params })
+    return code === 'undo' ? t.undone(inner) : t.redone(inner)
+  }
+  const log = t.log[code as keyof Messages['log']]
+  if (!log) return code
+  const v: V = Object.fromEntries(Object.entries(params).map(([k, x]) => [k, String(x)]))
+  if (typeof params.amount === 'number' && isCurrency(params.currency)) v.amount = formatAmount(params.amount, params.currency, t.lang)
+  if (typeof params.date === 'string' && isValidDate(params.date)) v.date = formatDate(params.date, t.lang)
+  const builtin = t.categories[params.key as BuiltinCategory]
+  if (builtin) v['from' in params ? 'from' : 'name'] = builtin
+  if (params.every) v.every = t.every[params.every] ?? v.every
+  if (params.scope) v.scope = t.scope[params.scope] ?? v.scope
+  return log(v)
+}

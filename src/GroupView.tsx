@@ -1,0 +1,36 @@
+import type { ReactNode } from 'react'
+import { GroupSettings } from './GroupSettings'
+import { useT, type Messages } from './i18n'
+import type { Group } from './state/model'
+
+interface Section {
+  id: string
+  title: (t: Messages) => string
+  Component: (props: { group: Group }) => ReactNode
+}
+
+/**
+ * The selected group's sections, in page order. Later features (people, categories, expenses,
+ * payments and balances, search and summary, backup) add an entry here, before the settings.
+ */
+const SECTIONS: Section[] = [{ id: 'settings', title: (t) => t.groupSettings, Component: GroupSettings }]
+
+export function GroupView({ group }: { group: Group }) {
+  const t = useT()
+  return (
+    <article className="group" aria-labelledby="group-title">
+      <header className="group-head">
+        <h2 id="group-title">{group.name}</h2>
+        <p className="muted">
+          {t.homeCurrency}: {group.currency}
+        </p>
+      </header>
+      {SECTIONS.map(({ id, title, Component }) => (
+        <section key={id} className="panel" aria-labelledby={`section-${id}`}>
+          <h3 id={`section-${id}`}>{title(t)}</h3>
+          <Component group={group} />
+        </section>
+      ))}
+    </article>
+  )
+}
