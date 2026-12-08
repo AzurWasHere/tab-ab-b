@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react'
+import { Balances, SettleUp } from './Balances'
 import { Categories } from './Categories'
 import { Expenses } from './Expenses'
 import { GroupSettings } from './GroupSettings'
 import { useT, type Messages } from './i18n'
+import { Payments } from './Payments'
 import { People } from './People'
 import type { Group } from './state/model'
 
@@ -18,7 +20,10 @@ interface Section {
  */
 const SECTIONS: Section[] = [
   { id: 'people', title: (t) => t.people, Component: People },
+  { id: 'balances', title: (t) => t.balances, Component: Balances },
+  { id: 'settle-up', title: (t) => t.settleUp, Component: SettleUp },
   { id: 'expenses', title: (t) => t.expenses, Component: Expenses },
+  { id: 'payments', title: (t) => t.payments, Component: Payments },
   { id: 'categories', title: (t) => t.categoryList, Component: Categories },
   { id: 'settings', title: (t) => t.groupSettings, Component: GroupSettings },
 ]
