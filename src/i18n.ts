@@ -3,7 +3,7 @@ import { isValidDate, type IsoDate } from './domain/dates'
 import type { ActionError, Counts, DataAction } from './state/actions'
 import type { BuiltinCategory, Category, Language, LogEntry, Theme } from './state/model'
 import { useAppState } from './state/store'
-import type { SplitKind } from './expense-form'
+import type { RepeatChoice, SplitKind } from './expense-form'
 
 /** History parameters with amounts, dates, category keys, repeats and scopes already in words. */
 type V = Record<string, string>
@@ -124,6 +124,16 @@ const en = {
   receiptLine: (name: string, price: string, people: string) => `${name}: ${price}, ${people}`,
   paidByList: (list: string) => `Paid by ${list}`,
   sharesList: (list: string) => `Shares: ${list}`,
+  repeat: 'Repeat',
+  repeatChoices: { never: 'Never', week: 'Every week', month: 'Every month' } satisfies Record<RepeatChoice, string>,
+  endDate: 'End date (optional)',
+  repeatHint:
+    'The first copy is on the date above. Copies up to today appear now; later ones appear on their day. Monthly on the 29th–31st uses the last day of shorter months. Leave the end date blank to repeat forever.',
+  repeats: (every: 'week' | 'month', until?: string) => `Repeats every ${every}${until ? ` until ${until}` : ''}`,
+  changeWhich: 'This expense repeats. Change just this one, or this one and all later ones?',
+  deleteWhich: 'This expense repeats. Delete just this one, or this one and all later ones? You can undo this.',
+  justThisOne: 'Just this one',
+  thisAndLater: 'This one and all later ones',
   deleteExpense: (d: string) => `Delete expense “${d}”?`,
   deleteExpenseBody: 'You can undo this.',
   expenseAdded: (d: string) => `Expense “${d}” added.`,
@@ -353,6 +363,16 @@ const es: Messages = {
   receiptLine: (name, price, people) => `${name}: ${price}, ${people}`,
   paidByList: (list) => `Pagado por ${list}`,
   sharesList: (list) => `Reparto: ${list}`,
+  repeat: 'Repetir',
+  repeatChoices: { never: 'Nunca', week: 'Cada semana', month: 'Cada mes' },
+  endDate: 'Fecha de fin (opcional)',
+  repeatHint:
+    'La primera copia es en la fecha de arriba. Las copias hasta hoy aparecen ahora; las siguientes aparecen en su día. Cada mes en los días 29–31 usa el último día de los meses más cortos. Deja la fecha de fin en blanco para repetir siempre.',
+  repeats: (every, until) => `Se repite cada ${every === 'week' ? 'semana' : 'mes'}${until ? ` hasta el ${until}` : ''}`,
+  changeWhich: 'Este gasto se repite. ¿Cambiar solo este, o este y todos los siguientes?',
+  deleteWhich: 'Este gasto se repite. ¿Eliminar solo este, o este y todos los siguientes? Puedes deshacerlo.',
+  justThisOne: 'Solo este',
+  thisAndLater: 'Este y todos los siguientes',
   deleteExpense: (d) => `¿Eliminar el gasto «${d}»?`,
   deleteExpenseBody: 'Puedes deshacerlo.',
   expenseAdded: (d) => `Gasto «${d}» añadido.`,

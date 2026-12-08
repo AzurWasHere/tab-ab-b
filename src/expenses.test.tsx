@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { addDays, today } from './domain/dates'
 import { Expenses } from './Expenses'
+import { formatDate } from './i18n'
 import { appStore, dispatch, selectedGroup, useAppState } from './state/store'
 
 beforeAll(() => {
@@ -122,5 +124,92 @@ describe('Expenses', () => {
     expect(dialog().getByText('You can undo this.')).toBeTruthy()
     fireEvent.click(dialog().getByText('Delete'))
     expect(group().expenses).toHaveLength(0)
+  })
+
+  describe('repeating', () => {
+    const start = addDays(today(), -14)
+    const en = (iso: string) => formatDate(iso, 'en')
+    const rows = () => screen.getAllByText('Rent').map((el) => el.closest('li')!)
+    const choose = (row: HTMLElement, button: string, scope: string) => {
+      fireEvent.click(within(row).getByText(button))
+      // Cancel, the safe choice, comes first.
+      expect(dialog().getAllByRole('button', { hidden: true }).map((b) => b.textContent)).toEqual([
+        'Cancel',
+        'Just this one',
+        'This one and all later ones',
+      ])
+      fireEvent.click(dialog().getByText(scope))
+    }
+
+    /** Weekly rent of 30 by Ana from two weeks ago: three copies, newest first in the list. */
+    function addRent() {
+      addPeople('Ana')
+      render(<Selected />)
+      fireEvent.click(screen.getByText('Add expense'))
+      type('Description', 'Rent')
+      type('Amount', '30')
+      type('Date', en(start))
+      expect(dialog().queryByLabelText('End date (optional)')).toBeNull()
+      fireEvent.click(dialog().getByLabelText('Every week'))
+      expect(dialog().getByText(/Copies up to today appear now/)).toBeTruthy()
+      type('End date (optional)', en(addDays(start, -1)))
+      fireEvent.click(dialog().getByText('Add'))
+      expect(dialog().getByRole('alert').textContent).toMatch(/on or after the first date/)
+      type('End date (optional)', '')
+      fireEvent.click(dialog().getByText('Add'))
+    }
+
+    it('adds a weekly expense whose copies up to today appear at once, each saying it repeats', () => {
+      addRent()
+      expect(group().expenses.map((e) => e.date)).toEqual([start, addDays(start, 7), today()])
+      expect(rows().map((r) => r.textContent?.includes('Repeats every week'))).toEqual([true, true, true])
+    })
+
+    it('changes just one copy into a plain expense, without the repeat fields', () => {
+      addRent()
+      choose(rows()[1], 'Edit', 'Just this one')
+      expect(dialog().queryByText('Repeat')).toBeNull()
+      expect(document.activeElement).toBe(dialog().getByLabelText('Description'))
+      type('Amount', '35')
+      fireEvent.click(dialog().getByText('Save'))
+      expect(group().expenses.map((e) => [e.date, e.amount, e.series !== undefined])).toEqual([
+        [start, 3000, true],
+        [addDays(start, 7), 3500, false],
+        [today(), 3000, true],
+      ])
+      expect(rows()[1].textContent).not.toContain('Repeats')
+    })
+
+    it('changes this and later copies, including the repeat, ending the old series before it', () => {
+      addRent()
+      choose(rows()[1], 'Edit', 'This one and all later ones')
+      expect(dialog().getByLabelText('Every week')).toHaveProperty('checked', true)
+      expect(dialog().queryByLabelText('Never')).toBeNull()
+      type('Amount', '40')
+      fireEvent.click(dialog().getByLabelText('Every month'))
+      type('End date (optional)', en(addDays(start, 60)))
+      fireEvent.click(dialog().getByText('Save'))
+      expect(group().expenses.map((e) => [e.date, e.amount])).toEqual([
+        [start, 3000],
+        [addDays(start, 7), 4000],
+      ])
+      expect(group().series.map((s) => [s.every, s.until])).toEqual([
+        ['week', addDays(start, 6)],
+        ['month', addDays(start, 60)],
+      ])
+      expect(rows()[0].textContent).toContain(`Repeats every month until ${en(addDays(start, 60))}`)
+    })
+
+    it('deletes just one copy, or this and all later ones, after asking', () => {
+      addRent()
+      choose(rows()[0], 'Delete', 'Just this one')
+      expect(group().expenses.map((e) => e.date)).toEqual([start, addDays(start, 7)])
+      fireEvent.click(within(rows()[0]).getByText('Delete'))
+      fireEvent.click(dialog().getByText('Cancel'))
+      expect(group().expenses).toHaveLength(2)
+      choose(rows()[1], 'Delete', 'This one and all later ones')
+      expect(group().expenses).toHaveLength(0)
+      expect(group().series).toHaveLength(0)
+    })
   })
 })

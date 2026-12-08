@@ -8,30 +8,37 @@ import { compareByName } from './domain/shares'
 import { ExpenseForm } from './ExpenseForm'
 import { categoryName, errorText, formatDate, useT } from './i18n'
 import type { Scope } from './state/actions'
-import { byId, toLedgerExpense, type Group, type GroupExpense, type Id } from './state/model'
+import { byId, toLedgerExpense, type Group, type GroupExpense, type Id, type Series } from './state/model'
 
 type Mode = 'add' | 'edit' | 'delete'
 
-// shortcut: a repeat copy is always changed alone; slice 8 asks "just this one / this and later".
-const scopeOf = (e: GroupExpense): { scope?: Scope } => (e.series === undefined ? {} : { scope: 'this' })
+/** The series a repeat copy belongs to; changing or deleting the copy needs a scope. */
+const seriesOf = (group: Group, e: GroupExpense): Series | undefined =>
+  e.series === undefined ? undefined : group.series.find((s) => s.id === e.series)
 
-/** The group's expenses, newest first (by date, then creation): add, edit and delete with confirmation. */
+/**
+ * The group's expenses, newest first (by date, then creation): add (once or repeating), edit and delete
+ * with confirmation. A repeat copy first asks whether the change is for just it or for later ones too.
+ */
 export function Expenses({ group }: { group: Group }) {
   const t = useT()
   const change = useChange()
   const announce = useAnnounce()
-  const [editing, setEditing] = useState<{ mode: Mode; id?: Id }>()
+  const [editing, setEditing] = useState<{ mode: Mode; id?: Id; scope?: Scope }>()
   const addButton = useRef<HTMLButtonElement>(null)
   const expense = editing?.id === undefined ? undefined : group.expenses.find((e) => e.id === editing.id)
+  const series = expense && seriesOf(group, expense)
   const open = editing?.mode === 'add' || !!expense
   const close = () => setEditing(undefined)
+  const scopeOf = (): { scope?: Scope } => (series ? { scope: editing?.scope } : {})
+  const later = series && editing?.scope === 'this-and-later'
 
   if (group.people.length === 0) return <p className="muted">{t.needPeople}</p>
 
   const expenses = [...group.expenses].sort((a, b) => compareDates(b.date, a.date) || byId(b, a))
 
-  const remove = (e: GroupExpense) => {
-    const refusal = change({ type: 'delete-expense', group: group.id, id: e.id, ...scopeOf(e) }, t.expenseDeleted(e.description))
+  const remove = (e: GroupExpense, scope?: Scope) => {
+    const refusal = change({ type: 'delete-expense', group: group.id, id: e.id, ...(scope && { scope }) }, t.expenseDeleted(e.description))
     close()
     if (refusal) announce(errorText(t, refusal))
   }
@@ -58,24 +65,38 @@ export function Expenses({ group }: { group: Group }) {
         {editing?.mode === 'add' && (
           <ExpenseForm
             group={group}
+            repeatChoices={['never', 'week', 'month']}
             submitLabel={t.add}
             onCancel={close}
-            onSubmit={(fields) => {
-              const refusal = change({ type: 'add-expense', group: group.id, expense: fields }, t.expenseAdded(fields.description.trim()))
+            onSubmit={(fields, repeat) => {
+              const refusal = change(
+                { type: 'add-expense', group: group.id, expense: fields, ...(repeat && { repeat }) },
+                t.expenseAdded(fields.description.trim()),
+              )
               if (!refusal) close()
               return refusal
             }}
           />
         )}
-        {expense && editing?.mode === 'edit' && (
+        {expense && series && !editing?.scope && (
+          <ScopeChoice
+            body={editing?.mode === 'edit' ? t.changeWhich : t.deleteWhich}
+            onCancel={close}
+            onChoose={(scope) => (editing?.mode === 'edit' ? setEditing({ ...editing, scope }) : remove(expense, scope))}
+          />
+        )}
+        {expense && editing?.mode === 'edit' && (!series || editing.scope) && (
           <ExpenseForm
             group={group}
             initial={expense}
+            // "Just this one" makes the copy a plain expense, so only "this and later" can change the repeat.
+            repeatChoices={later ? ['week', 'month'] : undefined}
+            initialRepeat={later ? { every: series.every, until: series.until } : undefined}
             submitLabel={t.save}
             onCancel={close}
-            onSubmit={(fields) => {
+            onSubmit={(fields, repeat) => {
               const refusal = change(
-                { type: 'edit-expense', group: group.id, id: expense.id, expense: fields, ...scopeOf(expense) },
+                { type: 'edit-expense', group: group.id, id: expense.id, expense: fields, ...scopeOf(), ...(repeat && { repeat }) },
                 t.expenseSaved(fields.description.trim()),
               )
               if (!refusal) close()
@@ -83,7 +104,7 @@ export function Expenses({ group }: { group: Group }) {
             }}
           />
         )}
-        {expense && editing?.mode === 'delete' && (
+        {expense && editing?.mode === 'delete' && !series && (
           <>
             <p>{t.deleteExpenseBody}</p>
             <div className="actions">
@@ -98,6 +119,33 @@ export function Expenses({ group }: { group: Group }) {
         )}
       </Dialog>
     </div>
+  )
+}
+
+interface ScopeChoiceProps {
+  body: string
+  onCancel: () => void
+  onChoose: (scope: Scope) => void
+}
+
+/** Asks which copies of a repeating expense a change is for; Cancel, the safe choice, comes first and gets focus. */
+function ScopeChoice({ body, onCancel, onChoose }: ScopeChoiceProps) {
+  const t = useT()
+  return (
+    <>
+      <p>{body}</p>
+      <div className="actions">
+        <button type="button" onClick={onCancel}>
+          {t.cancel}
+        </button>
+        <button type="button" onClick={() => onChoose('this')}>
+          {t.justThisOne}
+        </button>
+        <button type="button" onClick={() => onChoose('this-and-later')}>
+          {t.thisAndLater}
+        </button>
+      </div>
+    </>
   )
 }
 
@@ -121,6 +169,7 @@ function ExpenseRow({ group, expense: e, onEdit, onDelete }: ExpenseRowProps) {
   const money = (cents: number) => formatAmount(cents, e.currency, t.lang)
   const payers = e.payers.length === 1 ? name(e.payers[0].person) : e.payers.map((p) => `${name(p.person)} ${money(p.amount)}`).join(', ')
   const id = `expense-${e.id}`
+  const series = seriesOf(group, e)
   return (
     <li>
       <div className="row-text">
@@ -136,6 +185,7 @@ function ExpenseRow({ group, expense: e, onEdit, onDelete }: ExpenseRowProps) {
         <span className="muted">
           {formatDate(e.date, t.lang)} · {category ? categoryName(t, category) : ''}
         </span>
+        {series && <span className="muted">{t.repeats(series.every, series.until && formatDate(series.until, t.lang))}</span>}
         <span className="muted">{t.paidByList(payers)}</span>
         {e.split.kind === 'receipt' && (
           <details className="receipt-details muted">

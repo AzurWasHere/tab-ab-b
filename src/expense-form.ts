@@ -3,10 +3,11 @@ import type { Member } from './domain/ledger'
 import { formatNumber, parseNumber, type Cents, type Currency, type NumberError, type NumberKind, type Result } from './domain/money'
 import { compareByName, convertAmount, convertShares, splitAmount, splitReceipt, type Rate, type Share, type Split } from './domain/shares'
 import { formatDate, parseDate } from './i18n'
-import { checkExpense, type Refusal } from './state/actions'
+import { checkExpense, checkRepeat, type Refusal, type RepeatFields } from './state/actions'
 import type { ExpenseFields, Group, Id, Language } from './state/model'
 
 export type SplitKind = 'even' | 'exact' | 'percent' | 'parts'
+export type RepeatChoice = 'never' | RepeatFields['every']
 
 /** What each split kind's typed values mean (ADR 0002). */
 export const VALUE_KIND: Record<Exclude<SplitKind, 'even'>, NumberKind> = { exact: 'amount', percent: 'percent', parts: 'parts' }
@@ -47,6 +48,10 @@ export interface ExpenseForm {
   /** Blank means zero. */
   tax: string
   tip: string
+  /** How often the expense repeats from its date; `never` is a plain expense. */
+  repeat: RepeatChoice
+  /** Last date of a repeat, typed; blank means forever. */
+  until: string
 }
 
 /** An error to show, kept as codes so it follows the language (ADR 0019). */
@@ -59,7 +64,7 @@ export type FormError =
  * Errors by where they show: `description`, `date`, `amount`, `rate`, `payer` (the one-payer
  * choice), `paid-<person>` and `share-<person>` (a person's input), `payers` and `sharers` (the
  * whole group of inputs), `line-<index>-name`, `line-<index>-price` and `line-<index>-sharers`
- * (a receipt line), `lines`, `tax` and `tip`, or `form` (anything else).
+ * (a receipt line), `lines`, `tax` and `tip`, `repeat` and `until`, or `form` (anything else).
  */
 export type FormErrors = Record<string, FormError>
 
@@ -105,11 +110,13 @@ export function newForm(group: Group, lang: Language, date: IsoDate = today()): 
     lines: [],
     tax: '',
     tip: '',
+    repeat: 'never',
+    until: '',
   }
 }
 
-/** A saved expense as the form shows it, in the current language. */
-export function formFrom(fields: ExpenseFields, lang: Language): ExpenseForm {
+/** A saved expense as the form shows it, in the current language, with its series' repeat when it is changed with later ones. */
+export function formFrom(fields: ExpenseFields, lang: Language, repeat?: RepeatFields): ExpenseForm {
   const { split } = fields
   const values = 'values' in split ? split.values : []
   const extra = (cents: Cents) => (cents ? formatNumber(cents, 'amount', lang) : '')
@@ -142,6 +149,8 @@ export function formFrom(fields: ExpenseFields, lang: Language): ExpenseForm {
         : [],
     tax: split.kind === 'receipt' ? extra(split.receipt.tax) : '',
     tip: split.kind === 'receipt' ? extra(split.receipt.tip) : '',
+    repeat: repeat?.every ?? 'never',
+    until: repeat?.until ? formatDate(repeat.until, lang) : '',
   }
 }
 
@@ -165,10 +174,10 @@ export function withReceipt(form: ExpenseForm, receipt: boolean): ExpenseForm {
 }
 
 /**
- * Reads the typed form into `ExpenseFields` for the action layer, which does the real validation.
- * Only people there on the typed date are read. Returns the fields, or the typing errors found.
+ * Reads the typed form into `ExpenseFields`, and `RepeatFields` when it repeats, for the action layer,
+ * which does the real validation. Only people there on the typed date are read. Returns them, or the typing errors found.
  */
-export function readForm(group: Group, form: ExpenseForm, lang: Language): { fields?: ExpenseFields; errors: FormErrors } {
+export function readForm(group: Group, form: ExpenseForm, lang: Language): { fields?: ExpenseFields; repeat?: RepeatFields; errors: FormErrors } {
   const errors: FormErrors = {}
   const number = (key: string, text: string, kind: NumberKind): number => {
     const parsed = parseNumber(text, kind, lang)
@@ -223,6 +232,13 @@ export function readForm(group: Group, form: ExpenseForm, lang: Language): { fie
     payers = [{ person: form.payer, amount }]
   }
 
+  let repeat: RepeatFields | undefined
+  if (form.repeat !== 'never') {
+    const until = form.until.trim() ? parseDate(form.until, lang) : undefined
+    if (until && !until.ok) errors.until = { kind: 'date', code: until.error }
+    repeat = until?.ok ? { every: form.repeat, until: until.value } : { every: form.repeat }
+  }
+
   if (Object.keys(errors).length > 0 || !date.ok) return { errors }
   const fields: ExpenseFields = {
     description: form.description,
@@ -234,7 +250,7 @@ export function readForm(group: Group, form: ExpenseForm, lang: Language): { fie
     payers,
     split,
   }
-  return { fields, errors }
+  return { fields, ...(repeat && { repeat }), errors }
 }
 
 /** Where the action layer's refusal of `fields` shows in the form; `at` points at the person or receipt line (ADR 0007, 0015). */
@@ -273,6 +289,10 @@ export function errorKey(r: Pick<Refusal, 'error' | 'at'>, fields: ExpenseFields
       return line ? `${line}-sharers` : 'sharers'
     case 'sum-mismatch':
       return 'sharers'
+    case 'invalid-repeat':
+      return 'repeat'
+    case 'invalid-until':
+      return 'until'
     case 'person-left': {
       const id = r.at === undefined ? undefined : group.people[r.at]?.id
       const inLine = id === undefined ? -1 : lines.findIndex((l) => l.sharers.includes(id))
@@ -292,10 +312,12 @@ export function errorKey(r: Pick<Refusal, 'error' | 'at'>, fields: ExpenseFields
 
 /** Typing errors, or else the action layer's refusal of the fields: what saving would say now. */
 export function formErrors(group: Group, form: ExpenseForm, lang: Language): FormErrors {
-  const { fields, errors } = readForm(group, form, lang)
+  const { fields, repeat, errors } = readForm(group, form, lang)
   if (!fields) return errors
   const checked = checkExpense(group, fields)
-  return checked.ok ? {} : { [errorKey(checked, fields, group, form.several)]: { kind: 'refusal', refusal: checked } }
+  if (!checked.ok) return { [errorKey(checked, fields, group, form.several)]: { kind: 'refusal', refusal: checked } }
+  const repeated = repeat && checkRepeat(repeat, fields.date)
+  return repeated && !repeated.ok ? { [errorKey(repeated, fields, group, form.several)]: { kind: 'refusal', refusal: repeated } } : {}
 }
 
 export interface Preview {

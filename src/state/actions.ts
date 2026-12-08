@@ -206,7 +206,8 @@ export function checkExpense(group: Group, input: ExpenseFields, leaveRule = tru
   })
 }
 
-function checkRepeat(repeat: RepeatFields, start: IsoDate): Outcome<RepeatFields> {
+/** Checks repeat settings for a series starting on `start`; the end date may not come before it. */
+export function checkRepeat(repeat: RepeatFields, start: IsoDate): Outcome<RepeatFields> {
   if (repeat.every !== 'week' && repeat.every !== 'month') return fail('invalid-repeat')
   if (repeat.until === undefined) return ok({ every: repeat.every })
   if (!isValidDate(repeat.until) || repeat.until < start) return fail('invalid-until')

@@ -19,10 +19,11 @@ import {
   type ExpenseForm as Form,
   type FormError,
   type LineForm,
+  type RepeatChoice,
   type SplitKind,
 } from './expense-form'
 import { categoryName, errorText, formatDate, formatPercent, useT, type Messages } from './i18n'
-import type { Refusal } from './state/actions'
+import type { Refusal, RepeatFields } from './state/actions'
 import type { ExpenseFields, Group } from './state/model'
 
 const SPLITS: SplitKind[] = ['even', 'exact', 'percent', 'parts']
@@ -31,9 +32,13 @@ interface ExpenseFormProps {
   group: Group
   /** The expense being edited. Without it the form starts as `newForm`. */
   initial?: ExpenseFields
+  /** How the expense may repeat; without it the repeat fields are hidden and nothing repeats. */
+  repeatChoices?: RepeatChoice[]
+  /** The repeat the form starts with (a series changed with its later copies). */
+  initialRepeat?: RepeatFields
   submitLabel: string
-  /** Makes the change; returns the refusal to show, or nothing once it is done. */
-  onSubmit: (fields: ExpenseFields) => Refusal | undefined
+  /** Makes the change; returns the refusal to show, or nothing once it is done. `repeat` is set when it repeats. */
+  onSubmit: (fields: ExpenseFields, repeat?: RepeatFields) => Refusal | undefined
   onCancel: () => void
 }
 
@@ -45,9 +50,9 @@ const message = (t: Messages, e: FormError | undefined): string | undefined =>
  * payers and how it is shared, with a live preview of each share and what is left to assign.
  * Errors show once saving was tried, next to their field, and follow the form as it is fixed.
  */
-export function ExpenseForm({ group, initial, submitLabel, onSubmit, onCancel }: ExpenseFormProps) {
+export function ExpenseForm({ group, initial, repeatChoices, initialRepeat, submitLabel, onSubmit, onCancel }: ExpenseFormProps) {
   const t = useT()
-  const [form, setForm] = useState<Form>(() => (initial ? formFrom(initial, t.lang) : newForm(group, t.lang)))
+  const [form, setForm] = useState<Form>(() => (initial ? formFrom(initial, t.lang, initialRepeat) : newForm(group, t.lang)))
   const [submitted, setSubmitted] = useState(false)
   // A refusal only saving reveals (the expense was deleted meanwhile); cleared by any change.
   const [refused, setRefused] = useState<{ key: string; error: FormError }>()
@@ -55,6 +60,7 @@ export function ExpenseForm({ group, initial, submitLabel, onSubmit, onCancel }:
   const ref = useRef<HTMLFormElement>(null)
   const radioName = useId()
   const amountName = useId()
+  const repeatName = useId()
   // The receipt line whose name gets focus after a line is added or removed; a new object each time.
   const [focusLine, setFocusLine] = useState<{ key: string }>()
 
@@ -94,8 +100,8 @@ export function ExpenseForm({ group, initial, submitLabel, onSubmit, onCancel }:
   const submit = (e: FormEvent) => {
     e.preventDefault()
     setSubmitted(true)
-    const { fields } = readForm(group, form, t.lang)
-    const refusal = fields && onSubmit(fields)
+    const { fields, repeat } = readForm(group, form, t.lang)
+    const refusal = fields && onSubmit(fields, repeat)
     if (fields && !refusal) return
     if (fields && refusal) setRefused({ key: errorKey(refusal, fields, group, form.several), error: { kind: 'refusal', refusal } })
     setAttempt((n) => n + 1)
@@ -127,12 +133,33 @@ export function ExpenseForm({ group, initial, submitLabel, onSubmit, onCancel }:
     <form ref={ref} className="stack" onSubmit={submit} noValidate>
       <Field label={t.description} error={error('description')}>
         {(control) => (
-          <input {...control} type="text" autoComplete="off" value={form.description} onChange={(e) => set({ description: e.target.value })} />
+          // autoFocus: the form can replace other content in an open dialog (the repeat scope question).
+          <input {...control} autoFocus type="text" autoComplete="off" value={form.description} onChange={(e) => set({ description: e.target.value })} />
         )}
       </Field>
       <DateInput label={t.date} value={form.date} error={error('date')} onChange={(date) => set({ date })} />
       {gone.length > 0 && (
         <p className="hint">{t.leftBefore(gone.map((p) => `${p.name} (${formatDate(p.left ?? '', t.lang)})`).join(', '))}</p>
+      )}
+      {repeatChoices && (
+        <fieldset className="stack">
+          <legend>{t.repeat}</legend>
+          <div className="choices">
+            {repeatChoices.map((choice) => (
+              <label key={choice} className="check">
+                <input type="radio" name={repeatName} checked={form.repeat === choice} onChange={() => set({ repeat: choice })} />
+                {t.repeatChoices[choice]}
+              </label>
+            ))}
+          </div>
+          {groupError('repeat')}
+          {form.repeat !== 'never' && (
+            <>
+              <p className="hint">{t.repeatHint}</p>
+              <DateInput label={t.endDate} value={form.until} error={error('until')} onChange={(until) => set({ until })} />
+            </>
+          )}
+        </fieldset>
       )}
       <Field label={t.category}>
         {(control) => (

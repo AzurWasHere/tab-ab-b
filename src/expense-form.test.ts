@@ -246,3 +246,32 @@ describe('receipt', () => {
     expect(withSeveral(receipt(), true, '21.01').paid).toEqual({ b: '21.01' })
   })
 })
+
+describe('repeat', () => {
+  it('reads no repeat by default, and every week or month, forever or until a date typed in the language', () => {
+    expect(readForm(group, form(), 'en').repeat).toBeUndefined()
+    expect(readForm(group, form({ repeat: 'month' }), 'en').repeat).toEqual({ every: 'month' })
+    expect(readForm(group, form({ repeat: 'week', until: ' ' }), 'en').repeat).toEqual({ every: 'week' })
+    expect(readForm(group, form({ repeat: 'week', until: '31/12/2026' }, 'es'), 'es').repeat).toEqual({ every: 'week', until: '2026-12-31' })
+    // A typed end date is ignored once the expense does not repeat.
+    expect(readForm(group, form({ repeat: 'never', until: 'x' }), 'en')).toMatchObject({ errors: {} })
+  })
+
+  it('shows an unreadable end date, and one before the first date, at the end date', () => {
+    expect(readForm(group, form({ repeat: 'month', until: '13/45/2026' }), 'en').errors).toEqual({
+      until: { kind: 'date', code: 'invalid-date' },
+    })
+    expect(formErrors(group, form({ repeat: 'month', until: '02/28/2026' }), 'en')).toEqual({
+      until: { kind: 'refusal', refusal: { ok: false, error: 'invalid-until' } },
+    })
+    expect(formErrors(group, form({ repeat: 'month', until: '03/01/2026' }), 'en')).toEqual({})
+  })
+
+  it('reopens a series with its repeat, reading back the same', () => {
+    const { fields, repeat } = readForm(group, form({ repeat: 'month', until: '31/12/2026' }, 'es'), 'es')
+    const reopened = formFrom(fields!, 'es', repeat)
+    expect(reopened).toMatchObject({ repeat: 'month', until: '31/12/2026' })
+    expect(readForm(group, reopened, 'es').repeat).toEqual(repeat)
+    expect(formFrom(fields!, 'es')).toMatchObject({ repeat: 'never', until: '' })
+  })
+})
