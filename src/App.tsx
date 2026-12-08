@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Balances } from './Balances.tsx'
 import { Expenses } from './Expenses.tsx'
 import { People } from './People.tsx'
 import { browserStorage, loadTab, saveTab } from './storage.ts'
@@ -30,7 +31,7 @@ function App() {
         </div>
         <People tab={tab} onChange={update} />
         <Expenses tab={tab} onChange={update} />
-        {/* Slice 3: "Balances" and "Settle up" sections go here. */}
+        <Balances tab={tab} />
         {/* Slice 4: "Save backup" / "Load backup" controls go here, calling update() with the loaded state. */}
       </main>
     </>
