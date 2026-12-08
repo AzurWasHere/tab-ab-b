@@ -85,6 +85,9 @@ If the change cannot be seen working, say so; never imply verification that did 
 - A choice needed before a dialog's form is shown in the same `Dialog`, then replaced by the form, whose first field has `autoFocus`; never re-key the `Dialog` (`docs/adr/0041-dialog-pre-form-choice-replaced-by-form.md`).
 - Flow-specific form options (`repeatChoices`, `initialRepeat`) are switched on by props; without them the fields are hidden and `readForm` returns no repeat (`docs/adr/0042-flow-specific-form-options-by-props.md`).
 - The form uses the exported `checkRepeat` from the action layer for live checks, not its own copy of the rule (`docs/adr/0043-check-repeat-exported-for-live-form-check.md`).
+- Small forms map action refusals to a field with a `FIELD` table; unmapped ones show as a focusable form-level alert; the form does not copy action rules (`docs/adr/0044-small-forms-map-refusals-by-field-table.md`).
+- After an action removes a row without a stable key, focus goes to the button now at that index (or the last), else a `tabIndex=-1` empty-state paragraph, via `{ index }` state and an effect (`docs/adr/0045-removed-row-focus-by-index.md`).
+- A row with no unique name has its buttons `aria-describedby` the whole row text, a departure from 0027 (`docs/adr/0046-row-buttons-describe-whole-row-when-unnamed.md`).
 
 ## Review checklist
 
