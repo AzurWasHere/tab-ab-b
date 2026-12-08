@@ -92,6 +92,12 @@ If the change cannot be seen working, say so; never imply verification that did 
 - A live result that changes while typing is announced via `useAnnounce` after an 800 ms pause (`ANNOUNCE_DELAY`), not `role=status` (`docs/adr/0048-live-results-announced-after-pause.md`).
 - Summaries are `<table class="summary">` with caption, `th scope=row`, `tfoot` total and an `aria-hidden` `.bar` (`docs/adr/0049-summaries-are-tables-with-bars.md`).
 - Months show only through `formatMonth(YYYY-MM, lang)`, Intl in UTC (`docs/adr/0050-months-shown-with-format-month.md`).
+- Backup content is validated only by `checkGroups`; failure is a `ContentRefusal` extending the ADR 0010 shape (`docs/adr/0051-backup-content-checked-by-check-groups.md`).
+- An imported group always gets fresh `idMaker` ids in the old ids' sorted order; repeat copies follow their series (`docs/adr/0052-imported-groups-get-fresh-ids.md`).
+- Backups are `{app, version, exported, kind, data:{groups}}` read by `readBackup`; newer version is `newer-version`; `kind` tells all from group (`docs/adr/0053-backup-file-format.md`).
+- CSV is built only by pure `src/csv.ts` (BOM, CRLF, RFC 4180, `'` prefix on formula starts, per-language separators, ISO dates) (`docs/adr/0054-csv-built-by-pure-csv-module.md`).
+- File downloads go only through `download()` in `src/Backup.tsx` (Blob, temporary anchor, URL revoked on a later tick) (`docs/adr/0055-downloads-go-through-download.md`).
+- After an import, announce `describe(t, history[0])`, not the file's group name (`docs/adr/0056-import-announcement-reads-newest-history.md`).
 
 ## Review checklist
 
@@ -102,9 +108,3 @@ If the change cannot be seen working, say so; never imply verification that did 
 ### Accessibility
 
 - Semantic HTML; keyboard access; focus behaviour; accessible names and form labels; dialogs, popovers and menus; responsive layout.
-- Backup content is validated only by `checkGroups`; failure is a `ContentRefusal` extending the ADR 0010 shape (`docs/adr/0051-backup-content-checked-by-check-groups.md`).
-- An imported group always gets fresh `idMaker` ids in the old ids' sorted order; repeat copies follow their series (`docs/adr/0052-imported-groups-get-fresh-ids.md`).
-- Backups are `{app, version, exported, kind, data:{groups}}` read by `readBackup`; newer version is `newer-version`; `kind` tells all from group (`docs/adr/0053-backup-file-format.md`).
-- CSV is built only by pure `src/csv.ts` (BOM, CRLF, RFC 4180, `'` prefix on formula starts, per-language separators, ISO dates) (`docs/adr/0054-csv-built-by-pure-csv-module.md`).
-- File downloads go only through `download()` in `src/Backup.tsx` (Blob, temporary anchor, URL revoked on a later tick) (`docs/adr/0055-downloads-go-through-download.md`).
-- After an import, announce `describe(t, history[0])`, not the file's group name (`docs/adr/0056-import-announcement-reads-newest-history.md`).
