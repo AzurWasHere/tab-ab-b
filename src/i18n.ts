@@ -203,6 +203,7 @@ const en = {
   groupLoaded: (name: string) => `Group “${name}” loaded from the backup.`,
   backupErrors: {
     'too-large': 'This file is too large to be a Tab backup (over 5 MB). Nothing was changed.',
+    unreadable: 'This file could not be read. Nothing was changed.',
     'not-json': 'This file is not a Tab backup: it is not JSON. Nothing was changed.',
     'not-backup': 'This file is not a Tab backup. Nothing was changed.',
     'newer-version': 'This backup was made by a newer version of Tab, so it cannot be loaded here. Nothing was changed.',
@@ -233,6 +234,9 @@ const en = {
   saveFailed:
     'Your last change was not saved: this browser’s storage is full or blocked. It is still on screen, but it will be lost when you reload or close the page.',
   dismiss: 'Dismiss',
+  recovered:
+    'Your saved data could not be read, so Tab started empty. The old data was kept in this browser: download it to keep a copy.',
+  downloadRecovered: 'Download the old data',
   dateHint: 'mm/dd/yyyy',
   categories: { food: 'Food', travel: 'Travel', housing: 'Housing', fun: 'Fun', other: 'Other' } satisfies Record<
     BuiltinCategory,
@@ -534,6 +538,7 @@ const es: Messages = {
   groupLoaded: (name) => `Grupo «${name}» cargado de la copia.`,
   backupErrors: {
     'too-large': 'Este archivo es demasiado grande para ser una copia de Tab (más de 5 MB). No se ha cambiado nada.',
+    unreadable: 'No se pudo leer este archivo. No se ha cambiado nada.',
     'not-json': 'Este archivo no es una copia de Tab: no es JSON. No se ha cambiado nada.',
     'not-backup': 'Este archivo no es una copia de Tab. No se ha cambiado nada.',
     'newer-version': 'Esta copia es de una versión más nueva de Tab, así que no se puede cargar aquí. No se ha cambiado nada.',
@@ -564,6 +569,9 @@ const es: Messages = {
   saveFailed:
     'Tu último cambio no se ha guardado: el almacenamiento de este navegador está lleno o bloqueado. Sigue en pantalla, pero se perderá al recargar o cerrar la página.',
   dismiss: 'Cerrar',
+  recovered:
+    'Tus datos guardados no se pudieron leer, así que Tab empezó vacío. Los datos anteriores se conservaron en este navegador: descárgalos para guardar una copia.',
+  downloadRecovered: 'Descargar los datos anteriores',
   dateHint: 'dd/mm/aaaa',
   categories: { food: 'Comida', travel: 'Viajes', housing: 'Vivienda', fun: 'Ocio', other: 'Otros' },
   every: { week: 'cada semana', month: 'cada mes' },

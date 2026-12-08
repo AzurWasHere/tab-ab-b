@@ -6,7 +6,7 @@ import { expensesCsv } from './csv'
 import { today } from './domain/dates'
 import { describe, errorText, useT, type Messages } from './i18n'
 import type { ImportMode } from './state/actions'
-import { MAX_BACKUP_BYTES, backupText, fileName, readBackup, type BackupKind, type BackupProblem } from './state/backup'
+import { MAX_BACKUP_BYTES, backupText, fileName, readBackup, type BackupKind, type BackupProblem, type BackupRead } from './state/backup'
 import type { Group } from './state/model'
 import { appStore, useAppState, type DispatchResult } from './state/store'
 
@@ -79,7 +79,15 @@ export function AppBackup() {
     const file = input.files?.[0]
     if (!file) return
     setProblem(undefined)
-    const read = file.size > MAX_BACKUP_BYTES ? ({ ok: false, error: 'too-large' } as const) : readBackup(await file.text())
+    let read: BackupRead = { ok: false, error: 'too-large' }
+    if (file.size <= MAX_BACKUP_BYTES) {
+      try {
+        read = readBackup(await file.text())
+      } catch {
+        // The file went away or the browser could not read it.
+        read = { ok: false, error: 'unreadable' }
+      }
+    }
     // Cleared so choosing the same file again is seen as a change.
     input.value = ''
     if (!read.ok) return setProblem(read)
@@ -124,6 +132,40 @@ export function AppBackup() {
         </div>
       </Dialog>
     </section>
+  )
+}
+
+/**
+ * Shown while saved data could not be read at load: the app started empty and the old text was kept.
+ * Offers that text as a download and a dismiss button; dismissing moves focus to the groups heading.
+ */
+export function RecoveredNotice() {
+  const { recovered } = useAppState()
+  const t = useT()
+  const act = useAct()
+  const announce = useAnnounce()
+  if (!recovered) return null
+  const save = () => {
+    const name = `tab-unreadable-${today(new Date(recovered.time))}.json`
+    download(name, recovered.text, 'application/json')
+    announce(t.fileSaved(name))
+  }
+  const dismiss = () => {
+    act({ type: 'dismiss-recovered' })
+    document.getElementById('groups-title')?.focus()
+  }
+  return (
+    <div className="banner warning">
+      <p>{t.recovered}</p>
+      <div className="row-actions">
+        <button type="button" onClick={save}>
+          {t.downloadRecovered}
+        </button>
+        <button type="button" onClick={dismiss}>
+          {t.dismiss}
+        </button>
+      </div>
+    </div>
   )
 }
 

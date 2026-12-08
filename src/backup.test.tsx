@@ -82,3 +82,15 @@ describe('loading a backup', () => {
     expect(data()).toEqual(before)
   })
 })
+
+describe('a file the browser cannot read', () => {
+  it('is refused with a message instead of an unhandled rejection', async () => {
+    setup()
+    const before = data()
+    const file = new File(['{}'], 'gone.json')
+    file.text = () => Promise.reject(new DOMException('gone', 'NotReadableError'))
+    fireEvent.change(screen.getByLabelText('Load a backup'), { target: { files: [file] } })
+    expect((await screen.findByRole('alert')).textContent).toBe('This file could not be read. Nothing was changed.')
+    expect(data()).toBe(before)
+  })
+})

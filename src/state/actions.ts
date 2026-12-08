@@ -342,47 +342,57 @@ function change(data: Data, action: DataAction, ctx: Context): Outcome<Applied> 
  * Checks groups read from a backup by the rules every change follows: structure (`isGroup`), unique
  * group ids and names, unique people and category names, and every expense, repeat and payment
  * through `checkExpense`, `checkRepeat` and `checkPayment`. A structural problem is `invalid-backup`.
+ * Returns the groups rebuilt from their checked values only, as an action would store them: names
+ * normalised, no payer or exact share of 0, no rate in the home currency, no unknown properties.
  */
 export function checkGroups(values: unknown): { ok: true; value: Group[] } | ContentRefusal {
   if (!Array.isArray(values)) return fail('invalid-backup')
+  const groups: Group[] = []
   for (const [i, value] of values.entries()) {
     const result = checkGroup(value)
     if (!result.ok) return { ...result, group: i }
-    const earlier: Group[] = values.slice(0, i)
-    if (earlier.some((g) => g.id === result.value.id)) return { ok: false, error: 'invalid-backup', group: i }
-    if (earlier.some((g) => sameName(g.name, result.value.name))) return { ok: false, error: 'duplicate-name', group: i }
+    if (groups.some((g) => g.id === result.value.id)) return { ok: false, error: 'invalid-backup', group: i }
+    if (groups.some((g) => sameName(g.name, result.value.name))) return { ok: false, error: 'duplicate-name', group: i }
+    groups.push(result.value)
   }
-  return ok(values as Group[])
+  return ok(groups)
 }
 
 function checkGroup(value: unknown): { ok: true; value: Group } | ContentRefusal {
   if (!isGroup(value)) return fail('invalid-backup')
-  const g = value
   const refuse = (r: Refusal, list: ListKey, at: number): ContentRefusal => ({ ok: false, error: r.error, list, at })
-  for (const [i, p] of g.people.entries()) {
-    const name = checkName(p.name, g.people.slice(0, i))
+  // Built up list by list, so each check runs against what is already clean.
+  const g: Group = { id: value.id, name: normalizeName(value.name), currency: value.currency, people: [], categories: [], expenses: [], series: [], payments: [] }
+  for (const [i, p] of value.people.entries()) {
+    const name = checkName(p.name, g.people)
     if (!name.ok) return refuse(name, 'people', i)
     if (p.left !== undefined && !isUsableDate(p.left)) return refuse(fail('invalid-date'), 'people', i)
+    g.people.push({ id: p.id, name: name.value, ...(p.left !== undefined && { left: p.left }) })
   }
-  for (const [i, c] of g.categories.entries()) {
-    const name = checkName(c.name, categoryNames(g.categories.slice(0, i)))
+  for (const [i, c] of value.categories.entries()) {
+    const name = checkName(c.name, categoryNames(g.categories))
     if (!name.ok) return refuse(name, 'categories', i)
+    g.categories.push({ id: c.id, name: name.value, ...(c.builtin && { builtin: c.builtin }) })
   }
-  for (const [i, e] of g.expenses.entries()) {
+  for (const [i, e] of value.expenses.entries()) {
     const fields = checkExpense(g, e)
     if (!fields.ok) return refuse(fields, 'expenses', i)
+    g.expenses.push({ ...fields.value, id: e.id, ...(e.series !== undefined && { series: e.series }) })
   }
-  for (const [i, s] of g.series.entries()) {
+  for (const [i, s] of value.series.entries()) {
     // As in `regenerate`: the leave rule applies to each copy's own date, not to the template's.
     const fields = checkExpense(g, s.template, false)
     if (!fields.ok) return refuse(fields, 'series', i)
     const repeat = checkRepeat(s, s.template.date)
     if (!repeat.ok) return refuse(repeat, 'series', i)
+    g.series.push({ id: s.id, template: fields.value, ...repeat.value, skipped: [...s.skipped] })
   }
-  for (const [i, p] of g.payments.entries()) {
+  for (const [i, p] of value.payments.entries()) {
     const fields = checkPayment(g, p)
     if (!fields.ok) return refuse(fields, 'payments', i)
+    g.payments.push({ ...fields.value, id: p.id })
   }
+  for (const key of LISTS) (g[key] as { id: Id }[]).sort(byId)
   return ok(g)
 }
 

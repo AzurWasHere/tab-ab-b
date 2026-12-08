@@ -13,7 +13,7 @@ export const MAX_BACKUP_BYTES = 5 * 1024 * 1024
 /** `all` replaces everything when loaded; `group` holds exactly one group, added beside the others. */
 export type BackupKind = 'all' | 'group'
 
-export type BackupError = 'too-large' | 'not-json' | 'not-backup' | 'newer-version' | 'invalid-content'
+export type BackupError = 'too-large' | 'unreadable' | 'not-json' | 'not-backup' | 'newer-version' | 'invalid-content'
 
 /** Why a file was refused: for `invalid-content`, the action layer's `reason` and, when known, where (names as in the file). */
 export interface BackupProblem {

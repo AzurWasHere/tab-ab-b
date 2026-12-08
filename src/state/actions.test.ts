@@ -563,3 +563,53 @@ describe('loading backups', () => {
     expect(w.data()).toBe(before)
   })
 })
+
+describe('loaded groups are stored clean', () => {
+  it('keeps only checked values: normalised names, no zero payers or shares, no home rate, no unknown keys', () => {
+    const w = world()
+    const g = w.g()
+    const dirty = {
+      ...g,
+      name: '  Beach   house ',
+      extra: 'x'.repeat(100),
+      people: g.people.map((p, i) => (i === 0 ? { ...p, name: '  Ann  ', junk: 1 } : p)),
+      categories: g.categories.map((c) => ({ ...c, junk: 1 })),
+      expenses: [
+        {
+          ...w.expense(900, {
+            rate: 2_000_000,
+            payers: [
+              { person: w.amy, amount: 900 },
+              { person: w.bob, amount: 0 },
+            ],
+            split: {
+              kind: 'exact',
+              values: [
+                { person: w.amy, value: 900 },
+                { person: w.cat, value: 0 },
+              ],
+            },
+          }),
+          description: '  Dinner ',
+          id: 'e1',
+          junk: { big: true },
+        },
+      ],
+      payments: [{ id: 'p1', from: w.bob, to: w.amy, amount: 100, date: '2026-03-02', junk: 1 }],
+    } as unknown as Group
+    for (const action of [
+      { type: 'replace-all', groups: [dirty] },
+      { type: 'import-group', group: dirty, mode: 'add' },
+    ] satisfies DataAction[]) {
+      const loaded = value(applyAction({ groups: [] }, action, { today: '2026-03-31', newId: (() => { let k = 0; return () => `n${String(++k).padStart(4, '0')}` })() })).data.groups[0]
+      expect(loaded.name).toBe('Beach house')
+      expect(Object.keys(loaded).sort()).toEqual(['categories', 'currency', 'expenses', 'id', 'name', 'payments', 'people', 'series'])
+      expect(loaded.people.map((p) => p.name)).toEqual(['Ann', 'Bob', 'Cat'])
+      expect(loaded.people.every((p) => Object.keys(p).every((k) => ['id', 'name', 'left'].includes(k)))).toBe(true)
+      expect(loaded.categories.every((c) => !('junk' in c))).toBe(true)
+      const [e] = loaded.expenses
+      expect(e).toEqual({ ...w.expense(900), description: 'Dinner', id: e.id, category: e.category, payers: [{ person: e.payers[0].person, amount: 900 }], split: { kind: 'exact', values: [{ person: e.payers[0].person, value: 900 }] } })
+      expect(loaded.payments[0]).toEqual({ id: loaded.payments[0].id, from: loaded.payments[0].from, to: loaded.payments[0].to, amount: 100, date: '2026-03-02' })
+    }
+  })
+})

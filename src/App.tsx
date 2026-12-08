@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useState } from 'react'
 import { NoticesContext, type Notices } from './act'
-import { AppBackup } from './Backup'
+import { AppBackup, RecoveredNotice } from './Backup'
 import { GroupView } from './GroupView'
 import { Groups } from './Groups'
 import { Header } from './Header'
@@ -9,7 +9,7 @@ import { useT } from './i18n'
 import { dispatch, selectedGroup, useAppState } from './state/store'
 import './App.css'
 
-const SETTINGS_ACTIONS: string[] = ['set-language', 'set-theme', 'select-group']
+const SETTINGS_ACTIONS: string[] = ['set-language', 'set-theme', 'select-group', 'dismiss-recovered']
 
 export default function App() {
   const state = useAppState()
@@ -53,6 +53,7 @@ export default function App() {
             </button>
           </div>
         )}
+        <RecoveredNotice />
       </div>
       <div className="layout">
         <aside className="sidebar">
