@@ -65,6 +65,12 @@ If the change cannot be seen working, say so; never imply verification that did 
 - Group sections are entries in `SECTIONS` in `src/GroupView.tsx` (`docs/adr/0021-group-sections-in-sections.md`).
 - Theme tokens are `light-dark()` with `color-scheme` and `data-theme` on `<html>` (`docs/adr/0022-theme-uses-light-dark.md`).
 - Delete confirmations use `Dialog` with the safe button first and `fallbackFocus` (`docs/adr/0023-delete-confirm-uses-dialog.md`).
+- Editing one list item (rename, leave date, remove/delete confirmation) uses one `Dialog` per section driven by `{id, mode}`, with `fallbackFocus` on the add input (`docs/adr/0024-list-item-edits-use-one-dialog.md`).
+- Adding or renaming by name uses `NameForm`; `onSubmit` returns the `Refusal` or `undefined`; an unchanged rename is a no-op (`docs/adr/0025-add-rename-uses-name-form.md`).
+- UI changes that show a refusal and announce success use `useChange()` from `act.ts` (`docs/adr/0026-refusal-and-announce-use-use-change.md`).
+- Row buttons use `aria-describedby` to the row's name; refused row actions show as `.field-error.row-error` with `role="alert"` (`docs/adr/0027-row-buttons-describe-by-name.md`).
+- The UI shows a category name only through `categoryName(t, category)` (`docs/adr/0028-category-name-uses-category-name.md`).
+- Built-in category names in every language are data in `BUILTIN_CATEGORY_NAMES`, checked by `i18n.test.ts` (`docs/adr/0029-builtin-category-names-are-data.md`).
 
 ## Review checklist
 
