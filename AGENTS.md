@@ -77,6 +77,11 @@ If the change cannot be seen working, say so; never imply verification that did 
 - Per-person inputs: blank means not in it; labelled by name in a `fieldset` with a `legend` (`docs/adr/0033-per-person-inputs-blank-means-out.md`).
 - Show saved numbers as editable text with `formatNumber`, the inverse of `parseNumber` (`docs/adr/0034-format-number-inverts-parse-number.md`).
 - Checkboxes and radios use the `.check` label class (`docs/adr/0035-checks-and-radios-use-check-class.md`).
+- A receipt is a form mode (`receipt` + `withReceipt`), not a fifth `SplitKind` (`docs/adr/0036-receipt-is-a-form-mode.md`).
+- Receipt line errors are keyed `line-<index>-name|price|sharers`, plus `lines`, `tax`, `tip` (`docs/adr/0037-receipt-line-errors-keyed-by-line.md`).
+- Dynamic list rows have a stable `key` and `data-line` on the first input; focus moves there via a `{ key }` state and an effect (`docs/adr/0038-dynamic-list-rows-focus-by-key.md`).
+- `NumberInput` takes `allowZero` where zero is valid (tax, tip); callers do not override error text (`docs/adr/0039-number-input-allow-zero.md`).
+- Extra row detail on demand uses native `<details>`/`<summary>` (`.receipt-details`) (`docs/adr/0040-row-detail-uses-native-details.md`).
 
 ## Review checklist
 
