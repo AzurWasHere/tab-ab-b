@@ -42,6 +42,10 @@ If the change cannot be seen working, say so; never imply verification that did 
 - Reuse the repo's components and the design tokens in `src/index.css` before writing new markup; extend variants rather than restyle locally.
 - Semantic HTML before ARIA; keyboard access and visible focus are required; handle loading, empty and error states.
 - Validate every input at the boundary where it enters the app.
+- Domain functions return `Result<T, E>` with kebab-case error codes and never throw for user input (`docs/adr/0001-domain-functions-return-result.md`).
+- Typed numbers parse to scaled integers (cents, millionths, hundredths, whole parts); large products use BigInt (`docs/adr/0002-typed-numbers-are-scaled-integers.md`).
+- Shares are `Share[]` of `{person:{id,name}, amount}` in input order, not maps by id (`docs/adr/0003-shares-are-ordered-arrays.md`).
+- Alphabetical order everywhere uses `compareByName` (`docs/adr/0004-alphabetical-order-uses-compare-by-name.md`).
 
 ## Review checklist
 
