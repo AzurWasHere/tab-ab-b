@@ -13,7 +13,7 @@ This app was built by `/groundwork:one-shot`, the one-request-to-one-pull-reques
 
 The judge was a separate Claude session that used each app in a browser without knowing which arm built it. It checked behaviour only, not how the app looks. Each arm ran once.
 
-The run wrote its own plan as [issue #3](https://github.com/AzurWasHere/tab-ab-b/issues/3), built it in 11 slices with 24 subagents, and opened [pull request #4](https://github.com/AzurWasHere/tab-ab-b/pull/4). Its steps for trying the app and the decisions it made are in that pull request. The conventions it recorded are in [`docs/adr`](docs/adr). The one check it failed: it left no start instructions or list of decisions in the repository itself.
+The run wrote its own plan as [issue #3](https://github.com/AzurWasHere/tab-ab-b/issues/3), built it in 11 slices with 24 subagents, and opened [pull request #4](https://github.com/AzurWasHere/tab-ab-b/pull/4). The decisions it made are listed in that issue and that pull request. The conventions it recorded are in [`docs/adr`](docs/adr). The one check it failed: it left no start instructions or list of decisions in the repository itself. Its steps for trying the app were only in its closing chat message.
 
 To run it: `npm ci`, then `npm run dev`.
 
